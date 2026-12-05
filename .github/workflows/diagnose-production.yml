@@ -10,12 +10,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Reachability from outside
-        run: |
-          for u in https://muktasabat.com/ar/login https://muktasabat.com/api/docs; do
-            curl -s -o /dev/null -m 40 -w "$u -> %{http_code} connect=%{time_connect}s total=%{time_total}s\n" "$u" || echo "$u -> no response"
-          done
-          for p in 22 80 443; do timeout 10 bash -c "</dev/tcp/13.232.25.224/$p" && echo "port $p open" || echo "port $p no answer"; done
+      - name: External penetration checks (non-destructive)
+        run: bash scripts/ops/pentest_external.sh
       - name: Run diagnostic on the instance
         env:
           KEY: ${{ secrets.LIGHTSAIL_SSH_KEY }}
