@@ -32,6 +32,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Optional
 
 from dateutil.relativedelta import relativedelta
+from api.bank_accounts import masked_accounts
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
@@ -216,6 +217,7 @@ def me(owner: ScopedOwner, locale: LocaleDep):
         "phone": owner.phone,
         "bank_name": owner.bank_name,
         "iban_last4": iban[-4:] if iban else None,
+        "accounts": masked_accounts(owner, locale),
         "buildings": len(owner.buildings),
     }
 
@@ -532,7 +534,8 @@ def _statement(db: Session, owner: Owner, locale: Locale, start: date, end: date
     deducted = sum(x["amount"] for x in expense_lines if x["deducted"])
     iban = (owner.iban or "").replace(" ", "")
     return {
-        "owner": {"name": _name(owner, locale), "bank_name": owner.bank_name, "iban_last4": iban[-4:] if iban else None},
+        "owner": {"name": _name(owner, locale), "bank_name": owner.bank_name, "iban_last4": iban[-4:] if iban else None,
+                  "accounts": masked_accounts(owner, locale)},
         "period_start": start.isoformat(),
         "period_end": end.isoformat(),
         "income": lines,

@@ -434,8 +434,11 @@ def build_email(payment: Payment, kind: str, offset: int, rcpt: Recipients, toda
     tenant_name = escape((tenant.name_ar or tenant.name) if tenant else "—")
     tenant_phone = escape(tenant.phone or "") if tenant else ""
     owner_name = escape((owner.name_ar or owner.name) if owner else "—")
-    iban = (owner.iban or "") if owner else ""
-    bank = escape(f"{owner.bank_name or ''} ···{iban[-4:]}".strip() if iban else ((owner.bank_name or "—") if owner else "—"))
+    from api.bank_accounts import iban_for
+
+    iban, bank_name = iban_for(owner, building.id)
+    iban = iban or ""
+    bank = escape(f"{bank_name or ''} ···{iban[-4:]}".strip() if iban else (bank_name or "—"))
     ejar = escape(contract.ejar_contract_number or "—")
     responsible = escape(rcpt.responsible_name or "—")
 

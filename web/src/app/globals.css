@@ -5470,3 +5470,56 @@ li.py-req { display: grid; gap: 6px; }
 .rs-seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--color-bg-deep); gap: 2px; }
 .rs-seg button { border: 0; background: transparent; padding: 7px 12px; border-radius: 8px; font: inherit; font-size: 13px; cursor: pointer; color: var(--color-text-secondary); }
 .rs-seg button.is-on { background: var(--color-surface); color: var(--color-primary); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+
+/* ── Bank accounts (multiple IBANs per owner / agent) ─────────────────────── */
+.bnk { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--color-border); padding-top: 12px; }
+.bnk-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.bnk-title { font-weight: 600; font-size: 13.5px; }
+.bnk-sub { font-size: 12px; color: var(--color-text-secondary); margin-top: 2px; max-width: 46ch; }
+.bnk-head .btn { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; }
+.bnk-head .material-symbols-outlined { font-size: 18px; }
+.bnk-empty { border: 1.5px dashed var(--color-border-strong); border-radius: var(--radius-lg); padding: 14px; background: none;
+  color: var(--color-text-secondary); font: inherit; font-size: 13px; cursor: pointer; }
+.bnk-empty:hover { border-color: var(--color-primary); color: var(--color-primary); }
+.bnk-card { border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.bnk-card.is-default { border-color: color-mix(in srgb, var(--color-primary) 45%, var(--color-border)); }
+.bnk-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.bnk-row > .field { min-width: 180px; }
+.bnk-ok { color: var(--color-success); font-weight: 700; margin-inline-start: 4px; }
+.bnk-err { color: var(--color-danger); font-size: 11.5px; }
+.input.input-error { border-color: var(--color-danger); }
+.bnk-actions { display: flex; align-items: center; gap: 6px; padding-bottom: 4px; }
+.bnk-default { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+.bnk-del .material-symbols-outlined { font-size: 19px; color: var(--color-danger); }
+.bnk-bld-label { font-size: 12px; color: var(--color-text-secondary); margin-bottom: 6px; }
+.bnk-hint { font-size: 12px; color: var(--color-text-secondary); }
+.bnk-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.bnk-chip { display: inline-flex; align-items: center; gap: 3px; border: 1px solid var(--color-border-strong); background: var(--color-surface);
+  color: inherit; border-radius: 999px; padding: 4px 11px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.bnk-chip .material-symbols-outlined { font-size: 15px; }
+.bnk-chip.on { background: color-mix(in srgb, var(--color-primary) 12%, transparent); border-color: var(--color-primary); color: var(--color-primary); }
+.bnk-chip.elsewhere { opacity: .55; border-style: dashed; }
+.bnk-chip.static { cursor: default; font-size: 12px; padding: 2px 9px; }
+.bnk-chip:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.bnk-view { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.bnk-view li + li { border-top: 1px solid var(--color-border); padding-top: 12px; }
+.bnk-view-top { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.bnk-view-iban { font-size: 13px; margin: 4px 0 6px; letter-spacing: .02em; }
+.ow-accounts { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 4px; }
+
+/* ── Users › Account sign-up security ─────────────────────────────── */
+.su-sec { padding: 14px 16px; margin-bottom: 12px; display: grid; gap: 10px; }
+.su-sec-main { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.su-sec-main > .ms { font-size: 24px; color: var(--color-primary); }
+.su-sec-main > div { flex: 1; min-width: 220px; }
+.su-sec h3 { margin: 0; font-size: 14px; }
+.su-sec p { margin: 2px 0 0; font-size: 12.5px; color: var(--color-text-secondary); }
+.su-sec-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; border-top: 1px solid var(--color-border); padding-top: 10px; }
+.su-sec-row .input { flex: 1; min-width: 200px; height: 34px; }
+.su-sec-row > span { flex: 1; }
+.su-sec .su-ok { color: var(--color-success); }
+.su-sec .su-err { color: var(--color-danger); }
+.bnk-row.bnk-top { align-items: center; justify-content: space-between; }
+.bnk-num { font-weight: 600; font-size: 12.5px; color: var(--color-text-secondary); }
+.bnk-top .bnk-actions { padding-bottom: 0; }
+.bnk-card .input-mono { letter-spacing: .02em; }

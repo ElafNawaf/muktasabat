@@ -483,7 +483,7 @@ function SecurityTab({
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setFlash(null);
-    if (next.length < 8) return setFlash({ kind: "err", text: t("pwTooShort") });
+    if (next.length < 10 || !/\d/.test(next) || !/[A-Za-z\u0600-\u06FF]/.test(next)) return setFlash({ kind: "err", text: t("pwTooShort") });
     if (next !== confirm) return setFlash({ kind: "err", text: t("pwMismatch") });
     if (next === cur) return setFlash({ kind: "err", text: t("pwSame") });
     start(async () => {
@@ -536,7 +536,7 @@ function SecurityTab({
           </div>
           <div className="field">
             <label htmlFor="pw-new">{t("newPassword")}</label>
-            <input id="pw-new" className="input" type={pwType} autoComplete="new-password" required minLength={8} value={next} onChange={(e) => setNext(e.target.value)} />
+            <input id="pw-new" className="input" type={pwType} autoComplete="new-password" required minLength={10} value={next} onChange={(e) => setNext(e.target.value)} />
             {next && (
               <div className="pw-meter" aria-live="polite">
                 <div className="pw-meter-bar">

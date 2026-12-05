@@ -1,6 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
+from api.bank_accounts import BankAccountIn, BankAccountRead
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
@@ -19,11 +20,12 @@ class AgentBase(BaseModel):
 
 
 class AgentCreate(AgentBase):
-    pass
+    # Several IBANs, each linkable to buildings. None = client only sent iban/bank_name.
+    bank_accounts: Optional[list[BankAccountIn]] = None
 
 
 class AgentUpdate(AgentBase):
-    pass
+    bank_accounts: Optional[list[BankAccountIn]] = None
 
 
 class AgentRead(AgentBase):
@@ -31,4 +33,5 @@ class AgentRead(AgentBase):
 
     id: int
     created_at: datetime
+    bank_accounts: list[BankAccountRead] = []
     email: Optional[str] = Field(default=None, max_length=120)

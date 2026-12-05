@@ -141,8 +141,11 @@ def change_password(payload: ChangePasswordRequest, request: Request, db: DbSess
     _require_password(user, payload.current_password)
     if payload.current_password == payload.new_password:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "New password must differ from the current one")
-    if payload.new_password.lower() in {user.username.lower(), user.email.lower()}:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Password cannot be your username or email")
+    from api.guard import password_problem
+
+    problem = password_problem(payload.new_password, user.username, user.email or "")
+    if problem:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, problem)
 
     user.set_password(payload.new_password)
     user.password_changed_at = utcnow()

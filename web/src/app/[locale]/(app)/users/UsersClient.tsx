@@ -1,5 +1,7 @@
 "use client";
 
+import type { SecuritySettings } from "@/lib/actions";
+import { SignupSecurity } from "./SignupSecurity";
 import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 
@@ -52,6 +54,8 @@ export type AdminUserRow = {
   is_active_user: boolean;
   created_at: string;
   is_super_admin?: boolean;
+  email_verified?: boolean;
+  last_login_at?: string | null;
 };
 
 const MODULE_ICON: Record<ModuleId, string> = {
@@ -82,6 +86,7 @@ export function UsersClient({
   meId,
   meUsername,
   meIsSuper,
+  security,
   locale,
 }: {
   users: AdminUserRow[];
@@ -89,6 +94,7 @@ export function UsersClient({
   meId: number;
   meUsername: string;
   meIsSuper: boolean;
+  security: SecuritySettings;
   locale: string;
 }) {
   const t = useTranslations("usersPage");
@@ -476,6 +482,12 @@ export function UsersClient({
               <button className="btn btn-secondary btn-sm" onClick={() => setSearch("pending")}>{locale === "ar" ? "عرضهم" : "Show them"}</button>
             </div>
           )}
+
+          <SignupSecurity
+            initial={security}
+            unverified={users.filter((u) => u.role === "pending" && !u.last_login_at && Date.now() - new Date(u.created_at).getTime() > 3600_000).length}
+            locale={locale}
+          />
 
           <FilterBar
             trailing={

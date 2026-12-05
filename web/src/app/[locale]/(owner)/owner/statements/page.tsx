@@ -63,7 +63,16 @@ export default async function OwnerStatements({ params, searchParams }: { params
           <div><dt>{t("مصروفات مخصومة", "Deducted expenses")}</dt><dd>− {money(locale, s.totals.expenses, 2)}</dd></div>
           <div className="is-total"><dt>{t("صافي المستحق لك", "Net payable to you")}</dt><dd>{money(locale, s.totals.net_payable, 2)}</dd></div>
         </dl>
-        {s.owner.iban_last4 && <p className="ow-muted">{t("يُحوَّل إلى", "Transferred to")} {s.owner.bank_name ?? ""} · IBAN ••••{s.owner.iban_last4}</p>}
+        {(s.owner.accounts?.length ?? 0) > 1 ? (
+          <ul className="ow-muted ow-accounts">
+            {s.owner.accounts!.map((a) => (
+              <li key={a.id}>
+                {t("يُحوَّل إلى", "Transferred to")} {a.label || a.bank_name || ""} · IBAN ••••{a.iban_last4}
+                {a.buildings.length > 0 ? ` — ${a.buildings.join("، ")}` : a.is_default ? ` — ${t("باقي العقارات", "other properties")}` : ""}
+              </li>
+            ))}
+          </ul>
+        ) : s.owner.iban_last4 && <p className="ow-muted">{t("يُحوَّل إلى", "Transferred to")} {s.owner.bank_name ?? ""} · IBAN ••••{s.owner.iban_last4}</p>}
 
         <h3>{t("الإيرادات", "Income")}</h3>
         {s.income.length === 0 ? <p className="ow-muted">{t("لا توجد مبالغ محصّلة في هذه الفترة.", "No rent was collected in this period.")}</p> : (

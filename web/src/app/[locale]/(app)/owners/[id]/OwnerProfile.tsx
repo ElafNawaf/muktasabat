@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 
 import { PortalAccessCard } from "@/components/PortalAccessCard";
+import { BankAccountsCard } from "@/components/BankAccountsEditor";
 import { CustomFieldsCard } from "@/components/forms/CustomFields";
 import { usePermissions } from "@/components/PermissionsProvider";
 import { buildingTypeText } from "@/lib/building-types";
@@ -220,13 +221,7 @@ export function OwnerProfile({ ov, owner, agents, locale }: { ov: OwnerOverview;
           </section>
 
           <CustomFieldsCard entity="owner" id={ov.id} locale={locale} />
-          <section className="card tp2-card">
-            <h3 className="bd-h3">{t("الحساب البنكي", "Bank account")}</h3>
-            <dl className="bd-dl">
-              <div><dt>{t("البنك", "Bank")}</dt><dd>{ov.bank_name || "—"}</dd></div>
-              <div><dt>IBAN</dt><dd dir="ltr" className="mono">{ov.iban || "—"}</dd></div>
-            </dl>
-          </section>
+          <BankAccountsCard accounts={owner?.bank_accounts} locale={locale} fallback={ov} />
 
           <section className="card tp2-card">
             <h3 className="bd-h3">{t("البيانات الشخصية", "Identity & contact")}</h3>

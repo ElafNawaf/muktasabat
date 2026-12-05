@@ -1,6 +1,7 @@
 from datetime import date, datetime
 from typing import Literal, Optional
 
+from api.bank_accounts import BankAccountIn, BankAccountRead
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 OwnerType = Literal["individual", "company"]
@@ -42,11 +43,12 @@ class OwnerBase(BaseModel):
 
 
 class OwnerCreate(OwnerBase):
-    pass
+    # Several IBANs, each linkable to buildings. None = client only sent iban/bank_name.
+    bank_accounts: Optional[list[BankAccountIn]] = None
 
 
 class OwnerUpdate(OwnerBase):
-    pass
+    bank_accounts: Optional[list[BankAccountIn]] = None
 
 
 class OwnerRead(OwnerBase):
@@ -54,5 +56,6 @@ class OwnerRead(OwnerBase):
 
     id: int
     created_at: datetime
+    bank_accounts: list[BankAccountRead] = []
     # DB / imports may contain non-RFC strings (e.g. literal "NULL"); responses must not 500.
     email: Optional[str] = Field(default=None, max_length=120)

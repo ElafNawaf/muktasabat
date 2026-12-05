@@ -5,6 +5,7 @@ import { useCustomFields } from "@/components/forms/CustomFields";
 import { useState, useTransition } from "react";
 
 import { BilingualField } from "@/components/BilingualField";
+import { BankAccountsEditor, accountsError, cleanAccounts, initialAccounts } from "@/components/BankAccountsEditor";
 import { ChoiceCards } from "@/components/ChoiceCards";
 import { Modal } from "@/components/Modal";
 import { createOwner, updateOwner, type OwnerInput } from "@/lib/actions";
@@ -54,6 +55,7 @@ export function OwnerFormModal({
     notes_en: owner?.notes_en ?? "",
     notes_ar: owner?.notes_ar ?? "",
   }));
+  const [accounts, setAccounts] = useState(() => initialAccounts(owner));
   const [error, setError] = useState<string | null>(null);
   const cf = useCustomFields("owner", owner?.id, locale);
   const [pending, start] = useTransition();
@@ -73,14 +75,19 @@ export function OwnerFormModal({
     const nameAr = form.name_ar?.toString().trim() ?? "";
     const notesEn = form.notes_en?.toString().trim() ?? "";
     const notesAr = form.notes_ar?.toString().trim() ?? "";
+    const accErr = accountsError(accounts, locale === "ar");
+    if (accErr) return setError(accErr);
+    const bank_accounts = cleanAccounts(accounts);
+    const def = bank_accounts.find((a) => a.is_default);
     const payload: OwnerInput = {
       owner_type: ownerType,
+      bank_accounts,
       name: nameEn || nameAr,
       name_en: nameEn || null,
       name_ar: nameAr || null,
       email: trimOrNull(form.email),
-      bank_name: trimOrNull(form.bank_name),
-      iban: trimOrNull(form.iban),
+      bank_name: def?.bank_name ?? null,
+      iban: def?.iban ?? null,
       agent_id: form.agent_id ? Number(form.agent_id) : null,
       notes: notesEn || notesAr || null,
       notes_en: notesEn || null,
@@ -204,17 +211,6 @@ export function OwnerFormModal({
                   dir="ltr"
                 />
               </div>
-              <div className="field" style={{ flex: 1 }}>
-                <label>{t("iban")}</label>
-                <input
-                  className="input input-mono"
-                  value={form.iban ?? ""}
-                  onChange={(e) => set("iban", e.target.value)}
-                  maxLength={34}
-                  placeholder="SA…"
-                  dir="ltr"
-                />
-              </div>
             </div>
           </>
         ) : (
@@ -243,17 +239,6 @@ export function OwnerFormModal({
                   dir="ltr"
                 />
               </div>
-            </div>
-            <div className="field">
-              <label>{t("iban")}</label>
-              <input
-                className="input input-mono"
-                value={form.iban ?? ""}
-                onChange={(e) => set("iban", e.target.value)}
-                maxLength={34}
-                placeholder="SA…"
-                dir="ltr"
-              />
             </div>
             <div
               style={{
@@ -313,17 +298,12 @@ export function OwnerFormModal({
           />
         </div>
 
-        {ownerType === "individual" && (
-          <div className="field">
-            <label>{t("bankName")}</label>
-            <input
-              className="input"
-              value={form.bank_name ?? ""}
-              onChange={(e) => set("bank_name", e.target.value)}
-              maxLength={100}
-            />
-          </div>
-        )}
+        <BankAccountsEditor
+          value={accounts}
+          onChange={setAccounts}
+          holder={owner ? { kind: "owners", id: owner.id } : null}
+          locale={locale}
+        />
 
         <div className="field">
           <label>{t("agent")}</label>

@@ -35,9 +35,44 @@ class MeRead(UserRead):
 
 
 class RegisterRequest(BaseModel):
-    username: str = Field(min_length=3, max_length=80)
+    username: str = Field(min_length=3, max_length=40)
     email: EmailStr
-    password: str = Field(min_length=8, max_length=128)
+    password: str = Field(min_length=10, max_length=128)
+    # Bot traps: `website` is a hidden field people never fill; `elapsed_ms` is how long
+    # the form was open (bots submit instantly).
+    website: str | None = Field(default=None, max_length=200)
+    elapsed_ms: int | None = None
+
+
+class RegisterResponse(BaseModel):
+    ok: bool = True
+    message: str = "Check your email to activate the account."
+
+
+class UserPickRead(BaseModel):
+    """Slim user record for assignee pickers — no email or permissions."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    username: str
+    full_name: str | None = None
+    full_name_ar: str | None = None
+    avatar_url: str | None = None
+    role: str
+    is_active_user: bool
+
+
+class SecuritySettingsRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    allow_self_registration: bool
+    allowed_email_domains: str | None = None
+
+
+class SecuritySettingsUpdate(BaseModel):
+    allow_self_registration: bool
+    allowed_email_domains: str | None = Field(default=None, max_length=500)
 
 
 class LoginResponse(BaseModel):

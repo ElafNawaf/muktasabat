@@ -95,6 +95,9 @@ async def lifespan(app: FastAPI):
     from api.models import User
 
     Base.metadata.create_all(bind=engine)
+    _s = get_settings()
+    if not _s.database_url.startswith("sqlite") and (_s.secret_key == "dev-secret-change-me" or len(_s.secret_key) < 32):
+        logger.critical("SECRET_KEY is the development default or shorter than 32 characters — set a long random SECRET_KEY")
     ensure_user_password_reset_columns(engine)
     ensure_user_email_verification_columns(engine)
     ensure_user_profile_columns(engine)
@@ -123,6 +126,9 @@ async def lifespan(app: FastAPI):
     from api.database import ensure_hr_location_columns
 
     ensure_hr_location_columns(engine)
+    from api.bank_accounts import backfill as backfill_bank_accounts
+
+    backfill_bank_accounts(engine)
     from api.routers.hr_people import seed_companies
 
     from api.services.hr_contract_docs import seed_templates

@@ -47,7 +47,15 @@ Unless `DISABLE_BOOTSTRAP_ADMIN` is set, the API ensures **at least one user wit
 | **Username** | `admin` |
 | **Password** | `admin123` |
 
-Set `DISABLE_BOOTSTRAP_ADMIN=1` once you manage admins yourself, and **change this password** before any production use. New accounts from **POST** `/api/v1/auth/register` get role `pending` (no access to any data until an administrator assigns a role; they only see a waiting screen) ([API docs](http://localhost:8000/api/docs)).
+Set `DISABLE_BOOTSTRAP_ADMIN=1` once you manage admins yourself, and **change this password** before any production use. Self sign-up (**POST** `/api/v1/auth/register`) is **off by default** — accounts are created by invitation; an administrator can open it under Users › Account sign-up. When open, new accounts get role `pending` (no access to any data until an administrator assigns a role; they only see a waiting screen) and must confirm their email before signing in ([API docs](http://localhost:8000/api/docs)).
+
+### Security controls
+
+- Sign-in: 5 failed attempts lock an account for 15 minutes; 20 failures from one IP block that IP for 15 minutes (`api/guard.py`, stored in `security_events`, shared by every container).
+- Sign-up / forgot-password / resend-verification / token links are rate-limited per IP; sign-up also has a honeypot, a minimum fill time, reserved usernames and a disposable-email block.
+- Password policy: 10+ characters with letters and digits, not common, not containing the username (`guard.password_problem`).
+- `/uploads/…`: website media, property/unit photos, avatars and company logos are public; every other file needs a signed-in, approved account. Uploaded bytes must match the declared type.
+- Client IP = right-most `X-Forwarded-For` hop (the one our proxy added).
 
 ### Password reset
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import logging
 import shutil
+import re
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -156,7 +157,7 @@ def _store(
         file_obj = io.BytesIO(data)
     extra: dict = {"ContentType": content_type, "CacheControl": cache_control}
     if original_filename:
-        extra["ContentDisposition"] = f'inline; filename="{original_filename}"'
+        extra["ContentDisposition"] = f'inline; filename="{safe_filename(original_filename) or "file"}"'
     try:
         client.upload_fileobj(file_obj, settings.s3_bucket, object_key, ExtraArgs=extra)
     except Exception as e:
@@ -195,6 +196,41 @@ def _store(
     return StoredObject(object_key=object_key, public_url=_public_url(object_key, local=False))
 
 
+_MAGIC = {
+    "image/jpeg": (b"\xff\xd8\xff",), "image/jpg": (b"\xff\xd8\xff",), "image/png": (b"\x89PNG\r\n\x1a\n",),
+    "image/gif": (b"GIF87a", b"GIF89a"), "application/pdf": (b"%PDF-",),
+    # .docx / .xlsx are zip files; legacy .doc / .xls are OLE2 compound files
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": (b"PK\x03\x04",),
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": (b"PK\x03\x04",),
+    "application/msword": (b"\xd0\xcf\x11\xe0",), "application/vnd.ms-excel": (b"\xd0\xcf\x11\xe0",),
+}
+
+
+def _check_content(file_obj: BinaryIO, content_type: str) -> None:
+    """The bytes must match the declared type, so a script can't be stored as an "image"."""
+    try:
+        pos = file_obj.tell()
+        head = file_obj.read(16)
+        file_obj.seek(pos)
+    except Exception:  # noqa: BLE001 — non-seekable stream: skip the check
+        return
+    if content_type == "image/webp":
+        ok = head[:4] == b"RIFF" and head[8:12] == b"WEBP"
+    elif content_type in ("text/plain", "text/csv"):
+        ok = b"<" not in head.lower() or not any(t in head.lower() for t in (b"<html", b"<script", b"<svg", b"<!doc", b"<?xml"))
+    else:
+        ok = any(head.startswith(m) for m in _MAGIC.get(content_type, (b"",)))
+    if not ok:
+        raise ValueError("The file content doesn't match its type. Upload a real PDF, image or Office file.")
+
+
+def safe_filename(name: str | None) -> str | None:
+    if not name:
+        return None
+    name = re.sub(r'[\x00-\x1f"\\/;]+', "_", name).strip()[:150]
+    return name or None
+
+
 def upload_image(
     file_obj: BinaryIO,
     *,
@@ -216,6 +252,7 @@ def upload_image(
         "image/gif": "gif",
     }
     ext = ext_map[content_type]
+    _check_content(file_obj, content_type)
     object_key = f"{prefix.rstrip('/')}/{uuid.uuid4().hex}.{ext}"
     return _store(
         file_obj,
@@ -240,6 +277,7 @@ def upload_document(
             "Allowed: pdf, doc(x), xls(x), txt, csv, jpeg, png, webp."
         )
     ext = _DOCUMENT_EXT[content_type]
+    _check_content(file_obj, content_type)
     object_key = f"{prefix.rstrip('/')}/{uuid.uuid4().hex}.{ext}"
     return _store(
         file_obj,

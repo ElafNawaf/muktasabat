@@ -9,6 +9,8 @@ import { BrandLogo } from "@/components/BrandLogo";
 import { ThemeToggleButton } from "@/components/ThemeToggleButton";
 import { LoginSky } from "@/components/LoginSky";
 
+import { localizeAuthError } from "../register/RegisterScreen";
+
 export function ResetPasswordScreen() {
   const t = useTranslations("resetPage");
   const locale = useLocale();
@@ -32,7 +34,7 @@ export function ResetPasswordScreen() {
     e.preventDefault();
     if (!token) return;
     setError(null);
-    if (password.length < 6) {
+    if (password.length < 10 || !/\d/.test(password) || !/[A-Za-z\u0600-\u06FF]/.test(password)) {
       setError(t("weakPassword"));
       return;
     }
@@ -49,7 +51,7 @@ export function ResetPasswordScreen() {
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
-        setError(data.error || t("failed"));
+        setError(data.error ? localizeAuthError(data.error, locale) : t("failed"));
         return;
       }
       setSuccess(true);
@@ -111,7 +113,7 @@ export function ResetPasswordScreen() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
-                    minLength={6}
+                    minLength={10}
                   />
                   <button type="button" className="eye" onClick={() => setShowPw((s) => !s)} aria-label="toggle">
                     <span className="ms ms-sm">{showPw ? "visibility_off" : "visibility"}</span>
@@ -127,7 +129,7 @@ export function ResetPasswordScreen() {
                   value={confirm}
                   onChange={(e) => setConfirm(e.target.value)}
                   required
-                  minLength={6}
+                  minLength={10}
                 />
               </div>
               {error && (

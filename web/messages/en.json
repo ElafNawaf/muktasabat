@@ -201,14 +201,17 @@
     "passwordMismatch": "Passwords do not match",
     "usernameTaken": "Username already taken",
     "emailTaken": "Email already registered",
-    "weakPassword": "Password must be at least 6 characters",
+    "weakPassword": "Password must be at least 10 characters with letters and numbers",
     "success": "Account created. Check your email to verify.",
     "failed": "Registration failed",
     "manualSignIn": "Account created. Please sign in with your new credentials.",
     "checkEmailTitle": "Check your email",
     "checkEmailHint": "We sent a verification link to {email}. After you confirm it, an administrator reviews your account and assigns your role — you won't see any data until then.",
     "resend": "Resend verification email",
-    "resentOk": "Sent. If your account exists and is unverified, a new email is on the way."
+    "resentOk": "Sent. If your account exists and is unverified, a new email is on the way.",
+    "closedTitle": "Sign-up is by invitation only",
+    "closedHint": "Accounts can't be created here. Your administrator creates staff accounts and emails an invitation. If you work here, contact your administrator.",
+    "passwordHint": "At least 10 characters, letters and numbers, not your username."
   },
   "verifyEmailPage": {
     "title": "Verify email",
@@ -243,7 +246,7 @@
     "success": "Password updated. You can sign in now.",
     "signIn": "Sign in",
     "failed": "Could not reset password",
-    "weakPassword": "Password must be at least 6 characters",
+    "weakPassword": "Password must be at least 10 characters with letters and numbers",
     "requestNew": "Request a new reset link"
   },
   "dashboard": {
@@ -1590,12 +1593,12 @@
     "pwLastChanged": "Last changed {date}",
     "newPassword": "New password",
     "confirmPassword": "Confirm new password",
-    "pwRules": "At least 8 characters. Mixing upper/lower case, numbers and symbols makes it stronger.",
+    "pwRules": "At least 10 characters with letters and numbers, not your username. Mixing upper/lower case and symbols makes it stronger.",
     "pwWeak": "Weak",
     "pwFair": "Fair",
     "pwGood": "Good",
     "pwStrong": "Strong",
-    "pwTooShort": "Password must be at least 8 characters.",
+    "pwTooShort": "Password must be at least 10 characters with letters and numbers.",
     "pwMismatch": "The new passwords don't match.",
     "pwSame": "The new password must be different from the current one.",
     "pwChanged": "Password updated. Other devices have been signed out.",

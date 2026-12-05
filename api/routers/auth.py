@@ -33,6 +33,10 @@ from api.schemas.auth import (
     LoginResponse,
     RefreshRequest,
     RegisterRequest,
+    RegisterResponse,
+    SecuritySettingsRead,
+    SecuritySettingsUpdate,
+    UserPickRead,
     ResendVerificationRequest,
     ResendVerificationResponse,
     ResetPasswordRequest,
@@ -41,6 +45,7 @@ from api.schemas.auth import (
     VerifyEmailRequest,
     VerifyEmailResponse,
 )
+from api import guard
 from api.security import create_token, decode_token, is_expired, token_matches_user, utcnow
 
 logger = logging.getLogger(__name__)
@@ -90,7 +95,9 @@ def login(
     """OAuth2-compatible login (form-encoded). Returns JWT access + refresh tokens."""
     # Accept the username (any capitalisation) or the account email, so people
     # who only remember the address they reset the password for can sign in.
-    ident = (form_data.username or "").strip()
+    ident = (form_data.username or "").strip()[:150]
+    ip = guard.client_ip(request)
+    guard.login_allowed(db, ident, ip)
     user = db.scalar(select(User).where(User.username == ident))
     if user is None and ident:
         user = db.scalar(
@@ -98,13 +105,19 @@ def login(
                 (func.lower(User.username) == ident.lower()) | (func.lower(User.email) == ident.lower())
             )
         )
-    if user is None or not user.check_password(form_data.password) or not user.is_active_user:
+    # Always run one password hash so a missing account takes as long as a wrong password.
+    valid = user.check_password(form_data.password) if user is not None else _dummy_check(form_data.password)
+    if user is None or not valid or not user.is_active_user:
+        guard.record(db, "login", ip=ip, key=ident, ok=False)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    if user.role == "pending" and not user.email_verified:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Confirm your email first — open the activation link we sent you.")
+    guard.record(db, "login", ip=ip, key=ident, ok=True)
     db.add(
         AuditLog(
             user_id=user.id,
@@ -127,17 +140,33 @@ def login(
 
 
 def _client_ip(request: Request) -> str | None:
-    """Real client IP — Next.js forwards X-Forwarded-For from Caddy."""
-    xff = request.headers.get("x-forwarded-for")
-    if xff:
-        return xff.split(",")[0].strip()[:45]
-    return request.client.host if request.client else None
+    """Real client IP — the hop our own proxy appended (see api/guard.py)."""
+    return guard.client_ip(request)
+
+
+_DUMMY_HASH: str | None = None
+
+
+def _dummy_check(password: str) -> bool:
+    global _DUMMY_HASH
+    from werkzeug.security import check_password_hash, generate_password_hash
+
+    if _DUMMY_HASH is None:
+        _DUMMY_HASH = generate_password_hash(secrets.token_urlsafe(16))
+    check_password_hash(_DUMMY_HASH, password or "")
+    return False
 
 
 @router.post("/forgot-password", response_model=ForgotPasswordResponse)
-def forgot_password(payload: ForgotPasswordRequest, db: DbSession):
+def forgot_password(payload: ForgotPasswordRequest, request: Request, db: DbSession):
     """Request a password reset. Always returns success message (no email enumeration)."""
     settings = get_settings()
+    ip = guard.client_ip(request)
+    email_key = str(payload.email).strip().lower()
+    send_ok = guard.quota(db, "forgot", ip=ip, per_ip_hour=5, per_ip_day=20, key=email_key, per_key_hour=3)
+    guard.record(db, "forgot", ip=ip, key=email_key)
+    if not send_ok:
+        return ForgotPasswordResponse(ok=True, message="If an account exists for this email, password reset instructions have been sent.")
     # Case-insensitive: users type their address with any capitalisation.
     user = db.scalar(select(User).where(func.lower(User.email) == str(payload.email).strip().lower()))
     debug_url: str | None = None
@@ -166,12 +195,18 @@ def forgot_password(payload: ForgotPasswordRequest, db: DbSession):
 
 
 @router.post("/reset-password", status_code=status.HTTP_204_NO_CONTENT)
-def reset_password(payload: ResetPasswordRequest, db: DbSession):
+def reset_password(payload: ResetPasswordRequest, request: Request, db: DbSession):
     """Complete password reset using token from forgot-password email (or debug URL)."""
+    ip = guard.client_ip(request)
+    guard.quota(db, "token", ip=ip, per_ip_hour=20)
     digest = _hash_reset_token(payload.token)
     user = db.scalar(select(User).where(User.password_reset_token == digest))
     if user is None or is_expired(user.password_reset_expires):
+        guard.record(db, "token", ip=ip)
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid or expired reset link")
+    problem = guard.password_problem(payload.new_password, user.username, user.email)
+    if problem:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, problem)
 
     user.set_password(payload.new_password)
     user.password_reset_token = None
@@ -190,15 +225,41 @@ def reset_password(payload: ResetPasswordRequest, db: DbSession):
     return None
 
 
-@router.post("/register", response_model=UserRead, status_code=status.HTTP_201_CREATED)
-def register(payload: RegisterRequest, db: DbSession):
-    if db.scalar(select(User).where(User.username == payload.username)):
+@router.get("/registration-status")
+def registration_status(db: DbSession):
+    """Public: whether the sign-up screen is open (no other details)."""
+    return {"open": bool(guard.settings_row(db).allow_self_registration)}
+
+
+@router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED)
+def register(payload: RegisterRequest, request: Request, db: DbSession):
+    """Self sign-up. Off unless an administrator enables it (Users › Sign-up security);
+    new accounts get role ``pending`` and no access until an administrator assigns a role."""
+    policy = guard.settings_row(db)
+    if not policy.allow_self_registration:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Sign-up is by invitation only. Ask your administrator for an account.")
+    ip = guard.client_ip(request)
+    guard.quota(db, "register", ip=ip, per_ip_hour=3, per_ip_day=6)
+    guard.record(db, "register", ip=ip)
+    done = RegisterResponse()
+    # Bot traps: answer like a success so the bot learns nothing.
+    if (payload.website or "").strip() or (payload.elapsed_ms is not None and payload.elapsed_ms < 2500):
+        logger.info("register: bot trap hit from %s", ip)
+        return done
+    username = payload.username.strip()
+    email = str(payload.email).strip().lower()
+    for problem in (guard.username_problem(username), guard.email_domain_problem(email, policy.allowed_email_domains),
+                    guard.password_problem(payload.password, username, email)):
+        if problem:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, problem)
+    if db.scalar(select(User).where(func.lower(User.username) == username.lower())):
         raise HTTPException(status.HTTP_409_CONFLICT, "Username already exists")
-    if db.scalar(select(User).where(User.email == payload.email)):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Email already exists")
+    if db.scalar(select(User).where(func.lower(User.email) == email)):
+        # Same answer as a new account: never confirm which addresses have accounts.
+        return done
 
     # No access until an administrator assigns a role (see api/deps.PENDING_ROLE).
-    user = User(username=payload.username, email=payload.email, role="pending")
+    user = User(username=username, email=email, role="pending")
     user.set_password(payload.password)
 
     raw = secrets.token_urlsafe(32)
@@ -206,19 +267,22 @@ def register(payload: RegisterRequest, db: DbSession):
     user.email_verification_expires = utcnow() + timedelta(hours=24)
 
     db.add(user)
+    db.add(AuditLog(username=username, action="self_register", entity_type="user", ip_address=ip))
     db.commit()
-    db.refresh(user)
 
     verify_url = _absolute(f"/{_loc(None, user)}/verify-email?token={raw}")
     send_email_verification(to=user.email, verify_url=verify_url)
-    return user
+    return done
 
 
 @router.post("/verify-email", response_model=VerifyEmailResponse)
-def verify_email(payload: VerifyEmailRequest, db: DbSession):
+def verify_email(payload: VerifyEmailRequest, request: Request, db: DbSession):
+    ip = guard.client_ip(request)
+    guard.quota(db, "token", ip=ip, per_ip_hour=20)
     digest = _hash_verify_token(payload.token)
     user = db.scalar(select(User).where(User.email_verification_token == digest))
     if user is None or is_expired(user.email_verification_expires):
+        guard.record(db, "token", ip=ip)
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid or expired verification link")
 
     user.email_verified = True
@@ -241,9 +305,15 @@ def verify_email(payload: VerifyEmailRequest, db: DbSession):
 
 
 @router.post("/resend-verification", response_model=ResendVerificationResponse)
-def resend_verification(payload: ResendVerificationRequest, db: DbSession):
+def resend_verification(payload: ResendVerificationRequest, request: Request, db: DbSession):
     settings = get_settings()
-    user = db.scalar(select(User).where(User.email == str(payload.email)))
+    ip = guard.client_ip(request)
+    email_key = str(payload.email).strip().lower()
+    send_ok = guard.quota(db, "resend", ip=ip, per_ip_hour=5, per_ip_day=20, key=email_key, per_key_hour=3)
+    guard.record(db, "resend", ip=ip, key=email_key)
+    if not send_ok:
+        return ResendVerificationResponse()
+    user = db.scalar(select(User).where(func.lower(User.email) == email_key))
     debug_url: str | None = None
 
     if user is not None and not user.email_verified:
@@ -290,10 +360,57 @@ def me(user: CurrentUser, db: DbSession):
     return out
 
 
-@router.get("/users", response_model=list[UserRead])
+@router.get("/users", response_model=list[UserPickRead])
 def list_users_for_picker(db: DbSession, _user: CurrentUser):
-    """Lightweight user list for assignee/owner pickers (any authenticated user)."""
-    return db.scalars(select(User).where(User.is_active_user.is_(True)).order_by(User.username)).all()
+    """Staff list for assignee pickers — names only (no emails / permissions); excludes
+    portal (owner / tenant) and not-yet-approved accounts."""
+    return db.scalars(
+        select(User)
+        .where(User.is_active_user.is_(True), User.role.not_in(("pending", "owner", "tenant")))
+        .order_by(User.username)
+    ).all()
+
+
+@router.get("/admin/security-settings", response_model=SecuritySettingsRead)
+def get_security_settings(db: DbSession, _admin: AdminUser):
+    return guard.settings_row(db)
+
+
+@router.put("/admin/security-settings", response_model=SecuritySettingsRead)
+def put_security_settings(payload: SecuritySettingsUpdate, request: Request, db: DbSession, admin: AdminUser):
+    row = guard.settings_row(db)
+    row.allow_self_registration = payload.allow_self_registration
+    domains = ",".join(d.strip().lower().lstrip("@") for d in (payload.allowed_email_domains or "").split(",") if d.strip())
+    row.allowed_email_domains = domains or None
+    row.updated_at, row.updated_by = utcnow(), admin.id
+    db.add(AuditLog(user_id=admin.id, username=admin.username, action="security_settings", entity_type="security",
+                    ip_address=_client_ip(request), details={"self_registration": row.allow_self_registration, "domains": row.allowed_email_domains}))
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+@router.post("/admin/users/purge-unverified")  # name kept for the web client
+def purge_unverified(request: Request, db: DbSession, admin: AdminUser, older_than_hours: int = 24):
+    """Delete self-registered accounts that were never given a role and never signed in
+    (role pending, no sign-in, older than ``older_than_hours``)."""
+    cutoff = utcnow() - timedelta(hours=max(1, min(older_than_hours, 24 * 365)))
+    victims = db.scalars(select(User).where(
+        User.role == "pending", User.created_at < cutoff, User.last_login_at.is_(None),
+    )).all()
+    removed = 0
+    for u in victims:
+        try:
+            with db.begin_nested():
+                _release_user_references(db, u.id)
+                db.delete(u)
+            removed += 1
+        except HTTPException:
+            continue
+    db.add(AuditLog(user_id=admin.id, username=admin.username, action="purge_unverified", entity_type="user",
+                    ip_address=_client_ip(request), details={"removed": removed}))
+    db.commit()
+    return {"removed": removed}
 
 
 # ---------- Admin: User Management ----------
@@ -673,8 +790,9 @@ def admin_set_password(user_id: int, payload: AdminSetPasswordRequest, request: 
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Use My account → Password & security for your own password")
     if user.role == "admin":
         require_super_admin_if_set(db, admin, "Only the super admin can set another administrator's password")
-    if payload.new_password.lower() in {user.username.lower(), (user.email or "").lower()}:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Password cannot be the username or email")
+    problem = guard.password_problem(payload.new_password, user.username, user.email or "")
+    if problem:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, problem)
     user.set_password(payload.new_password)
     user.password_changed_at = utcnow()
     user.password_reset_token = None

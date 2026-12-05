@@ -6,6 +6,7 @@ import { useLocale as useCfLocale } from "next-intl";
 import { useState, useTransition } from "react";
 
 import { BilingualField } from "@/components/BilingualField";
+import { BankAccountsEditor, accountsError, cleanAccounts, initialAccounts } from "@/components/BankAccountsEditor";
 import { Modal } from "@/components/Modal";
 import { createAgent, updateAgent, type AgentInput } from "@/lib/actions";
 import type { Agent } from "@/lib/types";
@@ -36,6 +37,7 @@ export function AgentFormModal({
     notes_en: agent?.notes_en ?? "",
     notes_ar: agent?.notes_ar ?? "",
   }));
+  const [accounts, setAccounts] = useState(() => initialAccounts(agent));
   const [error, setError] = useState<string | null>(null);
   const cfLocale = useCfLocale();
   const cf = useCustomFields("agent", agent?.id, cfLocale);
@@ -51,15 +53,20 @@ export function AgentFormModal({
     const nameAr = form.name_ar?.toString().trim() ?? "";
     const notesEn = form.notes_en?.toString().trim() ?? "";
     const notesAr = form.notes_ar?.toString().trim() ?? "";
+    const accErr = accountsError(accounts, cfLocale === "ar");
+    if (accErr) return setError(accErr);
+    const bank_accounts = cleanAccounts(accounts);
+    const def = bank_accounts.find((a) => a.is_default);
     const payload: AgentInput = {
+      bank_accounts,
       name: nameEn || nameAr,
       name_en: nameEn || null,
       name_ar: nameAr || null,
       phone: form.phone?.toString().trim() || null,
       email: form.email?.toString().trim() || null,
       national_id: form.national_id?.toString().trim() || null,
-      bank_name: form.bank_name?.toString().trim() || null,
-      iban: form.iban?.toString().trim() || null,
+      bank_name: def?.bank_name ?? null,
+      iban: def?.iban ?? null,
       notes: notesEn || notesAr || null,
       notes_en: notesEn || null,
       notes_ar: notesAr || null,
@@ -154,28 +161,12 @@ export function AgentFormModal({
             dir="ltr"
           />
         </div>
-        <div className="field-row">
-          <div className="field" style={{ flex: 1 }}>
-            <label>{t("bankName")}</label>
-            <input
-              className="input"
-              value={form.bank_name ?? ""}
-              onChange={(e) => set("bank_name", e.target.value)}
-              maxLength={100}
-            />
-          </div>
-          <div className="field" style={{ flex: 1.4 }}>
-            <label>{t("iban")}</label>
-            <input
-              className="input input-mono"
-              value={form.iban ?? ""}
-              onChange={(e) => set("iban", e.target.value)}
-              maxLength={34}
-              placeholder="SA…"
-              dir="ltr"
-            />
-          </div>
-        </div>
+        <BankAccountsEditor
+          value={accounts}
+          onChange={setAccounts}
+          holder={agent ? { kind: "agents", id: agent.id } : null}
+          locale={cfLocale}
+        />
         <BilingualField
           label={t("notes")}
           multiline

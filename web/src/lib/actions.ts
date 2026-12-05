@@ -18,6 +18,7 @@ import type {
   Owner,
   OwnerType,
   Agent,
+  BankAccount,
   PermissionAction,
   Role,
   Tenant,
@@ -93,6 +94,7 @@ export type OwnerInput = {
   representative_phone?: string | null;
   bank_name?: string | null;
   iban?: string | null;
+  bank_accounts?: BankAccount[] | null;
   agent_id?: number | null;
   // Ejar party identity
   id_type?: EjarIdType;
@@ -147,6 +149,7 @@ export type AgentInput = {
   national_id?: string | null;
   bank_name?: string | null;
   iban?: string | null;
+  bank_accounts?: BankAccount[] | null;
   notes?: string | null;
   notes_en?: string | null;
   notes_ar?: string | null;
@@ -1039,6 +1042,39 @@ export async function bulkDelete(entity: BulkEntity, ids: number[], locale = "ar
 export async function updateRoleScope(code: string, dataScope: "all" | "assigned"): Promise<ActionResult<Role>> {
   try {
     const data = await api.put<Role>(`/api/v1/roles/${code}/scope`, { data_scope: dataScope });
+    refreshAll();
+    return { ok: true, data };
+  } catch (e) {
+    return err(e);
+  }
+}
+
+export type BankBuilding = { id: number; name: string; name_ar: string | null; name_en: string | null; owner_id: number };
+
+/** Buildings an owner's / agent's IBANs can be linked to. */
+export async function bankBuildings(kind: "owners" | "agents", id: number): Promise<ActionResult<BankBuilding[]>> {
+  try {
+    const data = await api.get<BankBuilding[]>(`/api/v1/${kind}/${id}/bank-buildings`);
+    return { ok: true, data };
+  } catch (e) {
+    return err(e);
+  }
+}
+
+export type SecuritySettings = { allow_self_registration: boolean; allowed_email_domains: string | null };
+
+export async function updateSecuritySettings(input: SecuritySettings): Promise<ActionResult<SecuritySettings>> {
+  try {
+    const data = await api.put<SecuritySettings>("/api/v1/auth/admin/security-settings", input);
+    return { ok: true, data };
+  } catch (e) {
+    return err(e);
+  }
+}
+
+export async function purgeUnverified(): Promise<ActionResult<{ removed: number }>> {
+  try {
+    const data = await api.post<{ removed: number }>("/api/v1/auth/admin/users/purge-unverified?older_than_hours=1");
     refreshAll();
     return { ok: true, data };
   } catch (e) {

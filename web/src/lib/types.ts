@@ -13,10 +13,23 @@ export type Agent = {
   national_id: string | null;
   bank_name: string | null;
   iban: string | null;
+  bank_accounts?: BankAccount[];
   notes: string | null;
   notes_en: string | null;
   notes_ar: string | null;
   created_at: string;
+};
+
+/** A bank account (IBAN) of an owner or agent; building_ids = buildings whose rent goes to it. */
+export type BankAccount = {
+  id?: number;
+  bank_name: string | null;
+  iban: string;
+  account_holder?: string | null;
+  label?: string | null;
+  is_default: boolean;
+  building_ids: number[];
+  building_names?: { id: number; name: string; name_ar: string | null; name_en: string | null }[];
 };
 
 export type OwnerType = "individual" | "company";
@@ -61,6 +74,7 @@ export type Owner = {
   representative_phone: string | null;
   bank_name: string | null;
   iban: string | null;
+  bank_accounts?: BankAccount[];
   // Ejar party identity
   id_type: EjarIdType;
   id_expiry_date: string | null;

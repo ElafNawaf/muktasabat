@@ -339,6 +339,8 @@ async def apply_job(
             )
         except StorageNotConfigured as e:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e))
+        except ValueError as e:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
         cv_key, cv_name = stored.object_key, (cv.filename or "cv")[:255]
 
     app_row = CmsJobApplication(

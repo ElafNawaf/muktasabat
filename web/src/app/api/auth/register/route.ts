@@ -8,6 +8,8 @@ export async function POST(req: Request) {
     username?: string;
     email?: string;
     password?: string;
+    website?: string;
+    elapsed_ms?: number;
   };
   if (!body.username || !body.email || !body.password) {
     return NextResponse.json({ error: "Missing fields" }, { status: 400 });
@@ -23,6 +25,8 @@ export async function POST(req: Request) {
       username: body.username,
       email: body.email,
       password: body.password,
+      website: body.website ?? null,
+      elapsed_ms: typeof body.elapsed_ms === "number" ? body.elapsed_ms : null,
     }),
     cache: "no-store",
   });
@@ -33,6 +37,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: detail }, { status: 409 });
   }
 
+  if ([400, 403, 422, 429].includes(reg.status)) {
+    const err = (await reg.json().catch(() => ({}))) as { detail?: unknown };
+    const detail = typeof err.detail === "string" ? err.detail : reg.status === 422 ? "Check the form fields" : "Registration failed";
+    return NextResponse.json({ error: detail }, { status: reg.status });
+  }
   if (!reg.ok) {
     return NextResponse.json({ error: "Registration failed" }, { status: 500 });
   }

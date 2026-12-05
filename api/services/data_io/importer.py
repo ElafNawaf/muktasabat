@@ -636,6 +636,13 @@ def apply_workbook(db: Session, report: Report) -> None:
             if sheet.key == "contracts":
                 touched_contracts.add(obj.id)
 
+    from api.bank_accounts import sync_from_legacy
+    from api.models import Agent, Owner
+
+    holders = [db.get(sh.model, k) for sh in SHEETS if sh.model in (Owner, Agent)
+               for k in [key_map.get((sh.key, r.key)) if r.is_new else r.key for r in report.rows.get(sh.key, [])] if k]
+    sync_from_legacy(db, [h for h in holders if h is not None])
+
     for cid in touched_contracts:
         c = db.get(Contract, cid)
         c.vat_rate, c.vat_amount, c.total_amount = compute_contract_totals(
