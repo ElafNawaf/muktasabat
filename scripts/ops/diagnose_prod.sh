@@ -5,6 +5,8 @@ echo "== Listening sockets on the host (address:port)"
 sudo ss -tlnH | awk '{print "  "$4}' | sort -u
 echo "== Docker published ports"
 docker ps --format '  {{.Names}} -> {{.Ports}}'
+echo "== SSH daemon"
+sudo sshd -T 2>/dev/null | grep -E "^(passwordauthentication|permitrootlogin|pubkeyauthentication|kbdinteractiveauthentication) " | sed "s/^/  /"
 echo "== Firewall"
 sudo ufw status 2>/dev/null | head -3 | sed 's/^/  /'
 docker exec -i muktasabat-api-1 python - <<'PY'
