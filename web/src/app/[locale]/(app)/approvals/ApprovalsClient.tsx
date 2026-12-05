@@ -8,6 +8,8 @@ import { useState, useTransition } from "react";
 import { markOwnerTransferred } from "@/lib/actions";
 import { payDecideLoan } from "@/lib/payroll-actions";
 import { decideApproval } from "@/lib/workflow-actions";
+import { hrReopen } from "@/lib/hr-actions";
+import { usePermissions } from "@/components/PermissionsProvider";
 import { ClickRow } from "@/components/ClickRow";
 
 type Kind = "work_order" | "renewal" | "payout" | "hr" | "bank" | "expense" | "form" | "payroll" | "loan" | "account";
@@ -23,7 +25,7 @@ export type Item = {
 export type Inbox = { items: Item[]; can: Record<Kind, boolean>; counts: Record<Kind, number> };
 export type HistoryItem = {
   kind: Kind; id: number; ref?: string | null; title?: string | null; where: string; owner?: string | null;
-  decision: "approved" | "rejected" | "transferred"; auto: boolean; by?: string | null; note?: string | null;
+  decision: "approved" | "rejected" | "cancelled" | "transferred"; auto: boolean; by?: string | null; note?: string | null;
   at?: string | null; amount?: number | null; days_late?: number; href: string;
 };
 
@@ -52,6 +54,9 @@ export function ApprovalsClient({ locale, inbox, history }: { locale: string; in
   const [tab, setTab] = useState<"pending" | "history">("pending");
   const [kind, setKind] = useState<"all" | Kind>("all");
   const [gone, setGone] = useState<Set<string>>(new Set());
+  const { can } = usePermissions();
+  const router = useRouter();
+  const [busy, setBusy] = useState<number | null>(null);
   const items = inbox.items.filter((i) => !gone.has(`${i.kind}:${i.id}`) && (kind === "all" || i.kind === kind));
   const hist = history.filter((h) => kind === "all" || h.kind === kind);
   const kinds = (Object.keys(KIND) as Kind[]).filter(
@@ -120,9 +125,20 @@ export function ApprovalsClient({ locale, inbox, history }: { locale: string; in
                       <div className="text-sec" style={{ fontSize: 12 }}>{[h.ref, h.where, h.owner].filter(Boolean).join(" · ")}</div>
                     </td>
                     <td>
-                      <span className={`mx-status ${h.decision === "rejected" ? "mx-status--rejected" : "mx-status--completed"}`}>
-                        {h.decision === "transferred" ? T("حُوّل", "Transferred") : h.decision === "approved" ? (h.auto ? T("اعتماد تلقائي", "Auto-approved") : T("موافقة", "Approved")) : T("رفض", "Rejected")}
+                      <span className={`mx-status ${h.decision === "rejected" || h.decision === "cancelled" ? "mx-status--rejected" : "mx-status--completed"}`}>
+                        {h.decision === "transferred" ? T("حُوّل", "Transferred") : h.decision === "approved" ? (h.auto ? T("اعتماد تلقائي", "Auto-approved") : T("موافقة", "Approved")) : h.decision === "cancelled" ? T("أُلغي", "Cancelled") : T("رفض", "Rejected")}
                       </span>
+                      {h.kind === "hr" && (h.decision === "cancelled" || h.decision === "rejected") && can("hr", "edit") && (
+                        <button type="button" data-no-row className="btn btn-ghost btn-sm ap-undo" disabled={busy === h.id}
+                          onClick={async () => {
+                            setBusy(h.id);
+                            const r = await hrReopen(h.id, locale);
+                            setBusy(null);
+                            if (r.ok) router.refresh(); else alert(r.error);
+                          }}>
+                          <span className="ms ms-sm" aria-hidden>undo</span>{T("تراجع وإعادة للاعتماد", "Undo — send for approval")}
+                        </button>
+                      )}
                       {h.decision === "transferred" && (h.days_late ?? 0) > 0 && <div className="text-sec" style={{ fontSize: 12 }}>{T(`متأخر ${h.days_late} يوم`, `${h.days_late} days late`)}</div>}
                       {h.note && <div className="text-sec" style={{ fontSize: 12 }}>{h.note}</div>}
                     </td>

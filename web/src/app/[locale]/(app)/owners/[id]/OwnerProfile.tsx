@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 
 import { PortalAccessCard } from "@/components/PortalAccessCard";
 import { BankAccountsCard } from "@/components/BankAccountsEditor";
-import { CustomFieldsCard } from "@/components/forms/CustomFields";
+import { CustomFieldItems } from "@/components/forms/CustomFields";
 import { usePermissions } from "@/components/PermissionsProvider";
 import { buildingTypeText } from "@/lib/building-types";
 import { localizedCity, localizedDistrict } from "@/lib/filters";
@@ -220,8 +220,7 @@ export function OwnerProfile({ ov, owner, agents, locale }: { ov: OwnerOverview;
             {can("management_contracts", "view") && <Link className="bd-link" href={`/${locale}/management-contracts`}>{t("عقود الإدارة", "Management contracts")}</Link>}
           </section>
 
-          <CustomFieldsCard entity="owner" id={ov.id} locale={locale} />
-          <BankAccountsCard accounts={owner?.bank_accounts} locale={locale} fallback={ov} />
+          <BankAccountsCard accounts={owner?.bank_accounts} locale={locale} fallback={ov} onEdit={can("owners", "edit") ? () => setEdit(true) : undefined} />
 
           <section className="card tp2-card">
             <h3 className="bd-h3">{t("البيانات الشخصية", "Identity & contact")}</h3>
@@ -233,6 +232,7 @@ export function OwnerProfile({ ov, owner, agents, locale }: { ov: OwnerOverview;
                 [t("الجنسية", "Nationality"), ov.nationality], [t("العنوان الوطني", "National address"), ov.national_address],
                 ...(ov.type === "company" ? [[t("السجل التجاري", "CR"), ov.cr_number], [t("الممثل", "Representative"), ov.representative_name], [t("جوال الممثل", "Representative mobile"), ov.representative_phone]] : []),
               ] as [string, string | null | undefined][]).map(([a, b]) => <div key={a}><dt>{a}</dt><dd dir={/^[\d+\s@.a-z-]+$/i.test(b ?? "") ? "ltr" : undefined}>{b || "—"}</dd></div>)}
+              <CustomFieldItems entity="owner" id={ov.id} locale={locale} />
             </dl>
             {ov.notes && <p className="bd-notes">{ov.notes}</p>}
           </section>

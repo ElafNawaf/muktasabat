@@ -62,6 +62,8 @@ const SHEET_ICON: Record<string, string> = {
   users: "badge",
   agents: "support_agent",
   owners: "group",
+  bank_accounts: "account_balance",
+  bank_account_links: "link",
   management_companies: "apartment",
   employees: "engineering",
   buildings: "domain",

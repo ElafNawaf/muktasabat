@@ -43,7 +43,7 @@ export const HR = {
   } as Record<string, Pair>,
   action: {
     submitted: ["قُدّم الطلب", "Submitted"], filed_by_hr: ["سجّلته الموارد البشرية", "Filed by HR"], approved: ["اعتُمد", "Approved"],
-    rejected: ["رُفض", "Rejected"], cancelled: ["أُلغي", "Cancelled"], booked: ["تم حجز التذكرة", "Ticket booked"],
+    rejected: ["رُفض", "Rejected"], cancelled: ["أُلغي", "Cancelled"], reopened: ["أُعيد فتحه للاعتماد", "Reopened for approval"], booked: ["تم حجز التذكرة", "Ticket booked"],
   } as Record<string, Pair>,
   ticketEnt: { none: ["لا يوجد", "None"], annual: ["سنوية", "Every year"], biennial: ["كل سنتين", "Every two years"] } as Record<string, Pair>,
   cls: { economy: ["سياحية", "Economy"], business: ["رجال أعمال", "Business"], first: ["أولى", "First"] } as Record<string, Pair>,

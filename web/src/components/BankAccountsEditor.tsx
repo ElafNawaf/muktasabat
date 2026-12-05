@@ -223,13 +223,20 @@ export function BankAccountsEditor({
 }
 
 /** Read-only card for profile pages. */
-export function BankAccountsCard({ accounts, locale, fallback }: { accounts?: BankAccount[]; locale: string; fallback?: { iban?: string | null; bank_name?: string | null } }) {
+export function BankAccountsCard({ accounts, locale, fallback, onEdit }: { accounts?: BankAccount[]; locale: string; fallback?: { iban?: string | null; bank_name?: string | null }; onEdit?: () => void }) {
   const ar = locale.startsWith("ar");
   const t = (a: string, e: string) => (ar ? a : e);
   const list = accounts?.length ? accounts : fallback?.iban ? [{ iban: fallback.iban, bank_name: fallback.bank_name ?? null, is_default: true, building_ids: [] } as BankAccount] : [];
   return (
     <section className="card tp2-card">
-      <h3 className="bd-h3">{list.length > 1 ? t("الحسابات البنكية", "Bank accounts") : t("الحساب البنكي", "Bank account")}</h3>
+      <div className="bnk-card-head">
+        <h3 className="bd-h3">{list.length > 1 ? t("الحسابات البنكية", "Bank accounts") : t("الحساب البنكي", "Bank account")}</h3>
+        {onEdit && (
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onEdit}>
+            <span className="ms ms-sm" aria-hidden>add_card</span>{t("إضافة / ربط آيبان", "Add / link IBAN")}
+          </button>
+        )}
+      </div>
       {list.length === 0 ? (
         <p className="text-sec">—</p>
       ) : (

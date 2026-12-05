@@ -312,7 +312,7 @@ def history(db: DbSession, user: CurrentUser, locale: str = Query("ar", pattern=
 
         for r in db.scalars(select(HrRequest).where(HrRequest.decided_at.is_not(None), HrRequest.decided_at >= since).order_by(HrRequest.decided_at.desc()).limit(200)).all():
             out.append({"kind": "hr", "id": r.id, "ref": r.number, "title": _uname(db.get(_U, r.user_id), locale), "where": _summary(r, locale), "owner": None,
-                        "decision": "rejected" if r.status == "rejected" else "approved", "auto": False,
+                        "decision": r.status if r.status in ("rejected", "cancelled") else "approved", "auto": False,
                         "by": _uname(db.get(_U, r.decided_by_id), locale) if r.decided_by_id else None, "note": r.decision_note,
                         "at": _iso(r.decided_at), "amount": None, "href": f"hr?open={r.id}"})
     if has_permission(db, user, "payments", "view"):

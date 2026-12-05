@@ -594,6 +594,41 @@ def _paid_rule(row: dict, ctx) -> list:
     return []
 
 
+def _bank_account_rule(row: dict, ctx) -> list:
+    o, a = row.get("owner_id"), row.get("agent_id")
+    if (o is None) == (a is None):
+        return [("owner_id", "Fill either the owner or the agent (one of them)",
+                 "حدّد المالك أو الوكيل (أحدهما فقط)")]
+    return []
+
+
+def _bank_link_rule(row: dict, ctx) -> list:
+    acc = ctx.record("bank_accounts", row.get("bank_account_id"))
+    b = ctx.record("buildings", row.get("building_id"))
+    if not acc or not b:
+        return []
+    if acc.get("owner_id") is not None:
+        if ctx.same(acc.get("owner_id"), b.get("owner_id")) is False:
+            return [("building_id", "The property belongs to a different owner than this account",
+                     "العقار يخص مالكًا غير صاحب هذا الحساب")]
+        holder_key = "owner_id"
+    else:
+        owner = ctx.record("owners", b.get("owner_id"))
+        if owner and ctx.same(owner.get("agent_id"), acc.get("agent_id")) is False:
+            return [("building_id", "The property's owner is not linked to this agent",
+                     "مالك العقار غير مرتبط بهذا الوكيل")]
+        holder_key = "agent_id"
+    same_holder = [
+        l for l in ctx.children("bank_account_links", "building_id", row.get("building_id"))
+        if (x := ctx.record("bank_accounts", l.get("bank_account_id")))
+        and x.get(holder_key) is not None and x.get(holder_key) == acc.get(holder_key)
+    ]
+    if len(same_holder) > 1:
+        return [("building_id", "This property is linked to more than one account of the same owner/agent",
+                 "العقار مربوط بأكثر من حساب لنفس المالك/الوكيل")]
+    return []
+
+
 # ── Sheets, in import (dependency) order ─────────────────────────────────────
 
 def _hr_profile_rule(row: dict, ctx) -> list:
@@ -694,6 +729,24 @@ SHEETS: list[Sheet] = [
         ],
     ),
     Sheet(
+        "bank_accounts", "Bank accounts", "Bank accounts (IBANs of owners & agents)",
+        "الحسابات البنكية (آيبانات الملاك والوكلاء)", m.BankAccount,
+        [
+            _id(),
+            _ref("owner_id", "Owner (blank for an agent's account)", "المالك (فارغ لحساب وكيل)", "owners"),
+            _ref("agent_id", "Agent (blank for an owner's account)", "الوكيل (فارغ لحساب مالك)", "agents"),
+            F("iban", "IBAN", "الآيبان", required=True, max_len=34, fmt="iban", width=28),
+            F("bank_name", "Bank (blank = from the IBAN)", "البنك (فارغ = من الآيبان)", max_len=100),
+            F("account_holder", "Account holder name", "اسم صاحب الحساب", max_len=150),
+            F("label", "Label", "وصف الحساب", max_len=100),
+            _bool("is_default", "Default account", "الحساب الافتراضي", False),
+            _created(),
+        ],
+        display="iban",
+        unique=[("owner_id", "iban"), ("agent_id", "iban")],
+        rules=[_bank_account_rule],
+    ),
+    Sheet(
         "management_companies", "Establishment", "Establishment (management company)",
         "المنشأة العقارية", m.ManagementCompany,
         [
@@ -780,6 +833,18 @@ SHEETS: list[Sheet] = [
             *_notes(), _created(),
         ],
         unique=[("building_code",)],
+    ),
+    Sheet(
+        "bank_account_links", "Account properties", "Which properties pay into which account",
+        "ربط الحسابات بالعقارات", m.BankAccountLink,
+        [
+            _id(),
+            _ref("bank_account_id", "Bank account", "الحساب البنكي", "bank_accounts", required=True),
+            _ref("building_id", "Property", "العقار", "buildings", required=True),
+        ],
+        display="id",
+        unique=[("bank_account_id", "building_id")],
+        rules=[_bank_link_rule],
     ),
     Sheet(
         "units", "Units", "Units", "الوحدات", m.Unit,

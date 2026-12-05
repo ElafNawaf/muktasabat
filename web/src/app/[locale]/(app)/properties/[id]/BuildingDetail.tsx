@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { ImageGalleryEditor } from "@/components/ImageGalleryEditor";
-import { CustomFieldsCard } from "@/components/forms/CustomFields";
+import { CustomFieldItems } from "@/components/forms/CustomFields";
 import { usePermissions } from "@/components/PermissionsProvider";
 import { UNIT_STATUS, buildingTypeIcon, buildingTypeText, residenceText, type UnitStatus } from "@/lib/building-types";
 import { localizedCity, localizedDistrict } from "@/lib/filters";
@@ -314,7 +314,6 @@ export function BuildingDetail({ ov, building, owners, users, units, locale }: {
 
       {tab === "details" && (
         <section className="bd-panel bd-two" key="details">
-          <CustomFieldsCard entity="building" id={ov.id} locale={locale} className="card" />
           <div className="card">
             <h3 className="bd-h3">{t("الموقع والعنوان الوطني", "Location & national address")}</h3>
             <dl className="bd-dl">
@@ -334,6 +333,7 @@ export function BuildingDetail({ ov, building, owners, users, units, locale }: {
                 [t("عداد الكهرباء", "Electricity meter"), ov.electricity_meter], [t("عداد المياه", "Water meter"), ov.water_meter],
                 [t("فئة السكن", "Residence"), residenceText(locale, ov.residence_type)],
               ] as [string, string | null | undefined][]).map(([a, b]) => <div key={a}><dt>{a}</dt><dd>{b || "—"}</dd></div>)}
+              <CustomFieldItems entity="building" id={ov.id} locale={locale} />
             </dl>
             {ov.notes && <p className="bd-notes">{ov.notes}</p>}
           </div>

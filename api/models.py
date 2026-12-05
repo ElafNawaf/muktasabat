@@ -35,14 +35,6 @@ employee_owners = Table(
 )
 
 
-bank_account_buildings = Table(
-    "bank_account_buildings",
-    Base.metadata,
-    Column("bank_account_id", Integer, ForeignKey("bank_accounts.id", ondelete="CASCADE"), primary_key=True),
-    Column("building_id", Integer, ForeignKey("buildings.id", ondelete="CASCADE"), primary_key=True),
-)
-
-
 class User(Base):
     __tablename__ = "users"
 
@@ -231,7 +223,7 @@ class BankAccount(Base):
 
     owner: Mapped[Optional["Owner"]] = relationship(back_populates="bank_accounts")
     agent: Mapped[Optional["Agent"]] = relationship(back_populates="bank_accounts")
-    buildings: Mapped[list["Building"]] = relationship(secondary=bank_account_buildings, order_by="Building.name")
+    buildings: Mapped[list["Building"]] = relationship(secondary="bank_account_links", viewonly=True, order_by="Building.name")
 
     @property
     def building_ids(self) -> list[int]:
@@ -240,6 +232,17 @@ class BankAccount(Base):
     @property
     def building_names(self) -> list[dict]:
         return [{"id": b.id, "name": b.name, "name_ar": b.name_ar, "name_en": b.name_en} for b in self.buildings]
+
+
+class BankAccountLink(Base):
+    """Building whose rent goes to a bank account (one row per building per account)."""
+
+    __tablename__ = "bank_account_links"
+    __table_args__ = (UniqueConstraint("bank_account_id", "building_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    bank_account_id: Mapped[int] = mapped_column(ForeignKey("bank_accounts.id", ondelete="CASCADE"), index=True, nullable=False)
+    building_id: Mapped[int] = mapped_column(ForeignKey("buildings.id", ondelete="CASCADE"), index=True, nullable=False)
 
 
 class Building(Base):

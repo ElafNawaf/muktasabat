@@ -16,7 +16,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import delete, insert, select
 from sqlalchemy.orm import Session
 
-from api.models import Agent, BankAccount, Building, Owner, bank_account_buildings
+from api.models import Agent, BankAccount, BankAccountLink, Building, Owner
+
+bank_account_buildings = BankAccountLink.__table__
 
 MAX_ACCOUNTS = 20
 _IBAN_RE = re.compile(r"^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$")
@@ -189,7 +191,7 @@ def apply_accounts(db: Session, holder: Owner | Agent, items: Optional[list[Bank
         ))
     rows = [{"bank_account_id": acc.id, "building_id": b} for acc, it in zip(saved, items) for b in set(it.building_ids)]
     if rows:
-        db.execute(insert(bank_account_buildings), rows)
+        db.execute(insert(bank_account_buildings), rows)  # id is autoincrement
     for acc in saved:
         db.expire(acc, ["buildings"])
     _sync_legacy(holder, saved)
@@ -235,6 +237,22 @@ def masked_accounts(holder: Owner | Agent | None, locale: str = "ar", full: bool
     return out
 
 
+def normalize_holder(db: Session, holder: Owner | Agent) -> None:
+    """Exactly one default account (the first marked, else the oldest); legacy columns follow it.
+    Fills a missing bank name from the IBAN."""
+    db.flush()
+    accs = _accounts(db, holder)
+    if not accs:
+        return
+    default = next((a for a in sorted(accs, key=lambda a: a.id) if a.is_default), min(accs, key=lambda a: a.id))
+    for a in accs:
+        a.is_default = a is default
+        a.iban = normalize_iban(a.iban)
+        if not a.bank_name:
+            a.bank_name = bank_from_iban(a.iban)
+    _sync_legacy(holder, [default])
+
+
 def sync_from_legacy(db: Session, holders: Iterable[Owner | Agent]) -> None:
     """After a spreadsheet import set ``iban`` directly, mirror it into the default account."""
     for h in holders:
@@ -248,7 +266,17 @@ def sync_from_legacy(db: Session, holders: Iterable[Owner | Agent]) -> None:
 
 
 def backfill(engine) -> None:
-    """One account per owner/agent that has a legacy IBAN but no accounts yet (idempotent)."""
+    """One account per owner/agent that has a legacy IBAN but no accounts yet (idempotent).
+    Also moves links from the first version's ``bank_account_buildings`` table."""
+    from sqlalchemy import inspect, text
+
+    if inspect(engine).has_table("bank_account_buildings"):
+        with engine.begin() as conn:
+            conn.execute(text(
+                "INSERT INTO bank_account_links (bank_account_id, building_id) "
+                "SELECT o.bank_account_id, o.building_id FROM bank_account_buildings o "
+                "WHERE NOT EXISTS (SELECT 1 FROM bank_account_links n WHERE n.bank_account_id = o.bank_account_id AND n.building_id = o.building_id)"))
+            conn.execute(text("DROP TABLE bank_account_buildings"))
     with Session(engine) as db:
         for model, col in ((Owner, BankAccount.owner_id), (Agent, BankAccount.agent_id)):
             have = select(col).where(col.is_not(None))

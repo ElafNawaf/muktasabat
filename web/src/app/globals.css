@@ -5523,3 +5523,13 @@ li.py-req { display: grid; gap: 6px; }
 .bnk-num { font-weight: 600; font-size: 12.5px; color: var(--color-text-secondary); }
 .bnk-top .bnk-actions { padding-bottom: 0; }
 .bnk-card .input-mono { letter-spacing: .02em; }
+/* Approved custom fields sit in the form like built-in fields */
+.cf-grid.cf-inline { gap: 12px; }
+.cf-inline .cf-rows { gap: 12px; }
+.bnk-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.bnk-card-head .bd-h3 { margin: 0; }
+/* HR request drawer: keep "cancel" away from where "approve" was, and offer undo */
+.mx-cancel-row { margin-top: 18px; padding-top: 12px; border-top: 1px dashed var(--color-border); display: flex; justify-content: flex-end; }
+.mx-reopen { display: grid; gap: 8px; }
+.mx-reopen .btn { justify-self: start; display: inline-flex; align-items: center; gap: 4px; }
+.ap-undo { margin-top: 6px; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }

@@ -474,6 +474,7 @@ export function BuildingFormModal({
           />
         </CollapsibleSection>
 
+        {cf.node}
         <CollapsibleSection title={t("notes")} icon="notes" defaultOpen={false}>
           <BilingualField
             label={t("notes")}
@@ -485,7 +486,6 @@ export function BuildingFormModal({
             onChangeAr={(v) => set("notes_ar", v)}
           />
         </CollapsibleSection>
-        {cf.node}
       </form>
     </Modal>
   );

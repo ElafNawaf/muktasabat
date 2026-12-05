@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { BankAccountsCard } from "@/components/BankAccountsEditor";
-import { CustomFieldsCard } from "@/components/forms/CustomFields";
+import { CustomFieldItems } from "@/components/forms/CustomFields";
 import { usePermissions } from "@/components/PermissionsProvider";
 import type { Agent } from "@/lib/types";
 
@@ -161,14 +161,14 @@ export function AgentProfile({ ov, agent, locale }: { ov: AgentOverview; agent: 
         </div>
 
         <aside className="tp2-side">
-          <CustomFieldsCard entity="agent" id={ov.id} locale={locale} />
-          <BankAccountsCard accounts={agent?.bank_accounts} locale={locale} fallback={ov} />
+          <BankAccountsCard accounts={agent?.bank_accounts} locale={locale} fallback={ov} onEdit={can("agents", "edit") ? () => setEdit(true) : undefined} />
           <section className="card tp2-card">
             <h3 className="bd-h3">{t("بيانات التواصل", "Contact")}</h3>
             <dl className="bd-dl">
               {([[t("الجوال", "Mobile"), ov.phone], [t("البريد", "Email"), ov.email], [t("رقم الهوية", "ID number"), ov.national_id]] as [string, string | null | undefined][]).map(([a, b]) => (
                 <div key={a}><dt>{a}</dt><dd dir={/^[\d+\s@.a-z-]+$/i.test(b ?? "") ? "ltr" : undefined}>{b || "—"}</dd></div>
               ))}
+              <CustomFieldItems entity="agent" id={ov.id} locale={locale} />
             </dl>
             {ov.notes && <p className="bd-notes">{ov.notes}</p>}
           </section>

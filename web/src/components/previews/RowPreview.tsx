@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { CustomFieldsCard } from "@/components/forms/CustomFields";
+import { CustomFieldItems } from "@/components/forms/CustomFields";
 import { Modal } from "@/components/Modal";
 import { sarText } from "@/lib/format";
 import { contractPreview, paymentPreview } from "@/lib/preview-actions";
@@ -255,6 +255,7 @@ function ContractBody({ d, t, fmt, money, lb, go, locale }: { d: ContractP } & H
           {a.ejar_fee > 0 && <div><dt>{t("رسوم إيجار", "Ejar fee")}</dt><dd>{money(a.ejar_fee)}</dd></div>}
           <div><dt>{t("الكهرباء", "Electricity")}</dt><dd>{a.electricity_on_tenant ? t("على المستأجر", "Tenant pays") : t("على المالك", "Owner pays")}{d.meters.electricity ? ` · ${d.meters.electricity}` : ""}</dd></div>
           <div><dt>{t("المياه", "Water")}</dt><dd>{a.water_on_tenant ? t("على المستأجر", "Tenant pays") : t("على المالك", "Owner pays")}{d.meters.water ? ` · ${d.meters.water}` : ""}</dd></div>
+          <CustomFieldItems entity="contract" id={d.id} locale={locale} />
         </dl>
       </section>
 
@@ -280,7 +281,6 @@ function ContractBody({ d, t, fmt, money, lb, go, locale }: { d: ContractP } & H
           )}
         </div>
       )}
-      <CustomFieldsCard entity="contract" id={d.id} locale={locale} className="pv-card" />
       {d.notes && <p className="pv-notes">{d.notes}</p>}
     </div>
   );

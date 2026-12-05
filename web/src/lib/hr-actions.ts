@@ -36,6 +36,7 @@ export async function hrMyAttendance(month: string) { return call(() => api.get(
 export async function hrCreate(body: Record<string, unknown>, locale: string) { return call(() => api.post(`${B}/requests?locale=${locale}`, body)); }
 export async function hrGet(id: number, locale: string) { return call(() => api.get(`${B}/requests/${id}?locale=${locale}`), false); }
 export async function hrCancel(id: number, locale: string) { return call(() => api.post(`${B}/requests/${id}/cancel?locale=${locale}`, {})); }
+export async function hrReopen(id: number, locale: string) { return call(() => api.post(`${B}/requests/${id}/reopen?locale=${locale}`, {})); }
 export async function hrDecide(id: number, approve: boolean, note: string | undefined, locale = "ar") {
   return call(() => api.post(`${B}/requests/${id}/decision?locale=${locale}`, { approve, note }));
 }

@@ -167,6 +167,7 @@ export function AgentFormModal({
           holder={agent ? { kind: "agents", id: agent.id } : null}
           locale={cfLocale}
         />
+        {cf.node}
         <BilingualField
           label={t("notes")}
           multiline
@@ -176,7 +177,6 @@ export function AgentFormModal({
           onChangeEn={(v) => set("notes_en", v)}
           onChangeAr={(v) => set("notes_ar", v)}
         />
-        {cf.node}
       </form>
     </Modal>
   );

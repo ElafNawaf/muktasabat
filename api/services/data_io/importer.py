@@ -636,12 +636,24 @@ def apply_workbook(db: Session, report: Report) -> None:
             if sheet.key == "contracts":
                 touched_contracts.add(obj.id)
 
-    from api.bank_accounts import sync_from_legacy
-    from api.models import Agent, Owner
+    from api.bank_accounts import normalize_holder, sync_from_legacy
+    from api.models import Agent, BankAccount, BankAccountLink, Owner
 
-    holders = [db.get(sh.model, k) for sh in SHEETS if sh.model in (Owner, Agent)
-               for k in [key_map.get((sh.key, r.key)) if r.is_new else r.key for r in report.rows.get(sh.key, [])] if k]
-    sync_from_legacy(db, [h for h in holders if h is not None])
+    def _row_ids(key: str) -> list:
+        return [key_map.get((key, r.key)) if r.is_new else r.key for r in report.rows.get(key, [])]
+
+    via_accounts: set[tuple[type, int]] = set()
+    link_accounts = [ln.bank_account_id for k in _row_ids("bank_account_links") if k and (ln := db.get(BankAccountLink, k))]
+    for aid in _row_ids("bank_accounts") + link_accounts:
+        acc = db.get(BankAccount, aid) if aid else None
+        if acc is not None:
+            via_accounts.add((Owner, acc.owner_id) if acc.owner_id else (Agent, acc.agent_id))
+    for model_, hid in via_accounts:
+        h = db.get(model_, hid)
+        if h is not None:
+            normalize_holder(db, h)  # one default per holder; legacy iban mirrors it
+    holders = [db.get(sh.model, k) for sh in SHEETS if sh.model in (Owner, Agent) for k in _row_ids(sh.key) if k]
+    sync_from_legacy(db, [h for h in holders if h is not None and (type(h), h.id) not in via_accounts])
 
     for cid in touched_contracts:
         c = db.get(Contract, cid)

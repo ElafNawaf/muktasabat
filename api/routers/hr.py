@@ -923,8 +923,29 @@ def cancel_request(rid: int, db: DbSession, user: CurrentUser, locale: str = Que
     if r.status == "approved" and r.start_date and r.start_date < today_riyadh():
         raise HTTPException(status.HTTP_409_CONFLICT, "This request has already started.")
     r.status = "cancelled"
+    wf.cancel(db, "hr_request", r.id)
     _log(db, r, _uname(user, "ar"), "cancelled")
     db.commit()
+    return _out(db, r, locale, detail=True)
+
+
+@router.post("/requests/{rid}/reopen")
+def reopen_request(rid: int, db: DbSession, user: Perm("hr", "edit"), locale: str = Query("ar", pattern="^(ar|en)$")):
+    """Undo a cancellation or rejection: the request goes back to "pending" with a fresh
+    approval round, so it appears in Approvals again and can be approved."""
+    r = _get(db, rid)
+    if r.status not in ("cancelled", "rejected"):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Only a cancelled or rejected request can be reopened (this one is {r.status}).")
+    r.status = "pending"
+    r.decided_by_id, r.decided_at, r.decision_note = None, None, None
+    _log(db, r, _uname(user, "ar"), "reopened")
+    db.commit()
+    tasks = wf.start(db, "hr_request", r.id, _wf_ctx(r))
+    db.commit()
+    if not tasks:
+        _finalize(db, r, None, True, None)
+    else:
+        _wf_notify_step(db, r, db.get(User, r.user_id), tasks[0])
     return _out(db, r, locale, detail=True)
 
 

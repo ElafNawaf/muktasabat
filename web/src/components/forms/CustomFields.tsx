@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { CollapsibleSection } from "@/components/CollapsibleSection";
 import { customSchema, customValuesGet, customValuesSave } from "@/lib/forms-actions";
 import { FIELD_TYPES, displayValue, fieldLabel, type CustomField, type FormEntity } from "@/lib/forms-types";
 
@@ -62,7 +61,7 @@ export function CustomInput({ f, value, onChange, locale, disabled }: { f: Custo
 }
 
 /** Fields grouped by their section, rendered as form rows. */
-export function CustomFieldsGrid({ fields, values, setValue, locale, disabled }: { fields: CustomField[]; values: Values; setValue: (k: string, v: unknown) => void; locale: string; disabled?: boolean }) {
+export function CustomFieldsGrid({ fields, values, setValue, locale, disabled, inline }: { fields: CustomField[]; values: Values; setValue: (k: string, v: unknown) => void; locale: string; disabled?: boolean; inline?: boolean }) {
   const ar = locale === "ar";
   const groups = useMemo(() => {
     const m = new Map<string, CustomField[]>();
@@ -73,7 +72,7 @@ export function CustomFieldsGrid({ fields, values, setValue, locale, disabled }:
     return [...m.entries()];
   }, [fields, ar]);
   return (
-    <div className="cf-grid">
+    <div className={inline ? "cf-grid cf-inline" : "cf-grid"}>
       {groups.map(([sec, fs]) => (
         <div key={sec || "_"} className="cf-group">
           {sec && <h4 className="cf-sec">{sec}</h4>}
@@ -81,7 +80,7 @@ export function CustomFieldsGrid({ fields, values, setValue, locale, disabled }:
             {fs.map((f) => (
               <div key={f.key} className={"field cf-field" + (f.type === "textarea" || f.type === "multiselect" ? " cf-wide" : "")}>
                 <label>
-                  <span className="ms ms-sm cf-ico" aria-hidden>{FIELD_TYPES[f.type].icon}</span>
+                  {!inline && <span className="ms ms-sm cf-ico" aria-hidden>{FIELD_TYPES[f.type].icon}</span>}
                   {fieldLabel(f, locale)}{f.required && <b className="cf-req"> *</b>}
                 </label>
                 <CustomInput f={f} value={values[f.key]} onChange={(v) => setValue(f.key, v)} locale={locale} disabled={disabled} />
@@ -137,14 +136,29 @@ export function useCustomFields(entity: FormEntity, id: number | null | undefine
 
   const missing = fields.filter((f) => f.required && f.type !== "checkbox" && (values[f.key] == null || values[f.key] === "" || (Array.isArray(values[f.key]) && !(values[f.key] as unknown[]).length)));
 
+  // Approved fields are part of the form: rendered with the built-in fields, not in a separate section.
   const node =
     loaded && fields.length > 0 ? (
-      <CollapsibleSection title={locale === "ar" ? "بيانات إضافية" : "Additional details"} subtitle={locale === "ar" ? `${fields.length} حقل مخصّص` : `${fields.length} custom field(s)`} icon="dynamic_form">
-        <CustomFieldsGrid fields={fields} values={values} setValue={setValue} locale={locale} />
-      </CollapsibleSection>
+      <CustomFieldsGrid fields={fields} values={values} setValue={setValue} locale={locale} inline />
     ) : null;
 
   return { node, save, missing, hasFields: fields.length > 0 };
+}
+
+/** Approved custom fields as rows of an existing details list (<dl className="bd-dl">). */
+export function CustomFieldItems({ entity, id, locale }: { entity: FormEntity; id: number; locale: string }) {
+  const [data, setData] = useState<{ fields: CustomField[]; values: Values } | null>(null);
+  useEffect(() => {
+    customValuesGet(entity, id).then((r) => r.ok && setData(r.data));
+  }, [entity, id]);
+  if (!data || !data.fields.length) return null;
+  return (
+    <>
+      {data.fields.map((f) => (
+        <div key={f.key}><dt>{fieldLabel(f, locale)}</dt><dd>{f.type === "url" && data.values[f.key] ? <a href={String(data.values[f.key])} target="_blank" rel="noopener noreferrer">{String(data.values[f.key])}</a> : displayValue(f, data.values[f.key], locale)}</dd></div>
+      ))}
+    </>
+  );
 }
 
 /** Read-only "Additional details" card for profiles and detail pages. */

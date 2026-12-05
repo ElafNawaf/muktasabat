@@ -471,6 +471,7 @@ export function TenantFormModal({
           </div>
         )}
 
+        {cf.node}
         <BilingualField
           label={t("notes")}
           multiline
@@ -480,7 +481,6 @@ export function TenantFormModal({
           onChangeEn={(v) => set("notes_en", v)}
           onChangeAr={(v) => set("notes_ar", v)}
         />
-        {cf.node}
       </form>
     </Modal>
   );
