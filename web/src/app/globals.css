@@ -5535,3 +5535,37 @@ li.py-req { display: grid; gap: 6px; }
 .ap-undo { margin-top: 6px; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
 .demo-banner { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; padding: 8px 14px; border-radius: 10px; font-size: 13px;
   background: color-mix(in srgb, #b7791f 14%, transparent); border: 1px solid color-mix(in srgb, #b7791f 40%, transparent); color: var(--color-text); }
+
+/* ── Responsive: entity cards (owners / tenants / agents) ─────────────────
+   Grid children default to min-width:auto, so long names, three money figures
+   and the tool row pushed the card wider than its column and got clipped. */
+.tc-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
+.tc-card { grid-template-columns: minmax(0, 1fr); }
+.tc-card > * { min-width: 0; }
+.tc-card__head { grid-template-columns: auto minmax(0, 1fr); padding-inline-end: 34px; }
+.tc-unit { min-width: 0; }
+.tc-unit__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc-unit__n { flex-shrink: 0; white-space: nowrap; }
+.tc-nums { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tc-nums dd { font-size: 13.5px; overflow-wrap: anywhere; }
+.tc-nums dt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tc-next { flex-wrap: wrap; }
+.tc-card__foot { flex-wrap: wrap; row-gap: 8px; }
+.tc-contact, .tc-tools { flex-wrap: wrap; }
+.oc-row { flex-wrap: wrap; }
+/* ── Responsive: tables, property cards, unit tiles ── */
+.card:has(> table), .card:has(> .tbl) { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.pf-card__foot { flex-wrap: wrap; row-gap: 6px; }
+.pf-card__tools { flex-wrap: wrap; }
+.bd-units { grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
+.bd-unit { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.bd-unit > * { min-width: 0; }
+.bd-unit__top { flex-wrap: wrap; }
+@media (max-width: 520px) {
+  .bd-units { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .bd-unit { padding: 10px; }
+}
+.card-tight:has(table) { overflow-x: auto; }
+.bd-kpi { grid-template-columns: minmax(0, 1fr); }
+.bd-kpi.ct-term { white-space: normal; }
+.ct-dates { overflow-wrap: anywhere; }
