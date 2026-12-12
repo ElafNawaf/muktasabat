@@ -33,6 +33,21 @@ export function LoginScreen() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, password }),
       });
+      if (res.status === 429 || res.status === 403) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        const msg = data.error ?? "";
+        const ar = locale === "ar";
+        setError(
+          /account/i.test(msg) && res.status === 429
+            ? ar ? "محاولات دخول خاطئة كثيرة لهذا الحساب. انتظر 15 دقيقة أو أعد تعيين كلمة المرور." : msg
+            : res.status === 429
+              ? ar ? "محاولات دخول كثيرة من شبكتك. انتظر 15 دقيقة ثم حاول مجدداً." : msg
+              : /Confirm your email/i.test(msg)
+                ? ar ? "أكّد بريدك أولاً — افتح رابط التفعيل الذي أرسلناه لك." : msg
+                : msg || t("invalidCredentials"),
+        );
+        return;
+      }
       if (!res.ok) {
         setError(t("invalidCredentials"));
         return;

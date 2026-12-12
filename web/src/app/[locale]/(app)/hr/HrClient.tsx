@@ -15,6 +15,7 @@ import { Modal } from "@/components/Modal";
 import { getPosition, geoErrorText } from "@/lib/geo";
 import { hrAttendanceDay, hrAttendanceReport, hrDecide, hrSaveEmployee, hrSaveSettings, hrSetAttendance } from "@/lib/hr-actions";
 import { HR, hl, mins, statusClass, type Balance, type DayStatus, type HrReq } from "@/lib/hr-labels";
+import { ClickRow } from "@/components/ClickRow";
 
 type BoardRow = DayStatus & { user_id: number; name: string; department?: string | null };
 export type Dash = {
@@ -34,7 +35,7 @@ export type Emp = {
 };
 export type ReportRow = { user_id: number; name: string; working_days: number; present: number; late: number; late_minutes: number; absent: number; on_leave: number; early_leave_minutes: number; permission_minutes: number; worked_hours: number; attendance_pct: number;
   verified_hours: number; away_minutes: number; remote_days: number; field_days: number; exceptions: number; refused_checkins: number };
-export type Report = { month: string; from: string; to: string; rows: ReportRow[] };
+export type Report = { month: string; to_month?: string; from: string; to: string; rows: ReportRow[] };
 export type HrSettings = {
   approver_user_id?: number | null; cc_emails: string; default_cc: string; work_start: string; work_end: string; grace_minutes: number;
   weekend_days: number[]; monthly_permission_minutes: number; attendance_from: string; effective_approvers: string[]; users: { id: number; name: string; role: string }[];
@@ -302,21 +303,21 @@ function AttendanceTab({ locale, board: initial, report: r0, month: m0, canEdit 
   const [day, setDay] = useState(new Date().toISOString().slice(0, 10));
   const [board, setBoard] = useState(initial);
   const [month, setMonth] = useState(m0);
+  const [toMonth, setToMonth] = useState(m0);
   const [report, setReport] = useState(r0);
   const [edit, setEdit] = useState<BoardRow | null>(null);
   const loadDay = (d: string) => { setDay(d); hrAttendanceDay(d, locale).then((x) => x.ok && setBoard(x.data as BoardRow[])); };
-  const loadMonth = (m: string) => { setMonth(m); hrAttendanceReport(m, locale).then((x) => x.ok && setReport(x.data as Report)); };
-
-  function csv() {
-    const head = ["Employee", "Working days", "Present", "Late", "Late minutes", "Absent", "On leave", "Remote days", "Field days", "Early leave minutes", "Permission minutes", "Recorded hours", "Actual hours", "Away minutes", "Exceptions", "Refused check-ins", "Attendance %"];
-    const lines = [head, ...report.rows.map((r) => [r.name, r.working_days, r.present, r.late, r.late_minutes, r.absent, r.on_leave, r.remote_days, r.field_days, r.early_leave_minutes, r.permission_minutes, r.worked_hours, r.verified_hours, r.away_minutes, r.exceptions, r.refused_checkins, r.attendance_pct])]
-      .map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(","));
-    const blob = new Blob(["﻿" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `attendance-${report.month}.csv`;
-    a.click();
-  }
+  // Range filter: from month → to month (to month follows when it would end up before from)
+  const loadRange = (from: string, to: string) => {
+    if (to < from) to = from;
+    setMonth(from); setToMonth(to);
+    hrAttendanceReport(from, locale, to).then((x) => x.ok && setReport(x.data as Report));
+  };
+  const presetRange = (n: number) => {
+    const end = new Date(); const start = new Date(end.getFullYear(), end.getMonth() - (n - 1), 1);
+    const f = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    loadRange(f(start), f(end));
+  };
 
   return (
     <>
@@ -327,7 +328,15 @@ function AttendanceTab({ locale, board: initial, report: r0, month: m0, canEdit 
         </div>
         {view === "day"
           ? <input className="input hr-month" type="date" value={day} onChange={(e) => e.target.value && loadDay(e.target.value)} />
-          : <div className="hr-row"><input className="input hr-month" type="month" value={month} onChange={(e) => e.target.value && loadMonth(e.target.value)} /><button className="btn btn-secondary btn-sm" onClick={csv}><span className="ms ms-sm">download</span>{T("تصدير CSV", "Export CSV")}</button></div>}
+          : <div className="hr-row hr-range">
+              <label className="hr-range-f"><span>{T("من شهر", "From")}</span><input className="input hr-month" type="month" value={month} onChange={(e) => e.target.value && loadRange(e.target.value, toMonth)} /></label>
+              <label className="hr-range-f"><span>{T("إلى شهر", "To")}</span><input className="input hr-month" type="month" value={toMonth} min={month} onChange={(e) => e.target.value && loadRange(month, e.target.value)} /></label>
+              <div className="hr-range-presets" role="group" aria-label={T("فترات سريعة", "Quick ranges")}>
+                <button className="btn btn-ghost btn-sm" onClick={() => presetRange(1)}>{T("هذا الشهر", "This month")}</button>
+                <button className="btn btn-ghost btn-sm" onClick={() => presetRange(3)}>{T("٣ أشهر", "3 months")}</button>
+                <button className="btn btn-ghost btn-sm" onClick={() => { const y = new Date().getFullYear(); loadRange(`${y}-01`, `${y}-${String(new Date().getMonth() + 1).padStart(2, "0")}`); }}>{T("منذ بداية السنة", "Year to date")}</button>
+              </div>
+              <a className="btn btn-primary btn-sm" href={`/api/hr/attendance-report?month=${report.month}&to_month=${report.to_month || report.month}&locale=${locale}`} download><span className="ms ms-sm">table_view</span>{T("تصدير Excel", "Export Excel")}</a></div>}
       </div>
 
       {view === "day" ? (
@@ -335,17 +344,17 @@ function AttendanceTab({ locale, board: initial, report: r0, month: m0, canEdit 
           <thead><tr><th>{T("الموظف", "Employee")}</th><th>{T("الحالة", "Status")}</th><th>{T("الحضور", "In")}</th><th>{T("الانصراف", "Out")}</th><th>{T("التأخير", "Late")}</th><th>{T("المسجّل", "Recorded")}</th><th>{T("الفعلي", "Actual")}</th><th>{T("ملاحظات", "Exceptions")}</th>{canEdit && <th />}</tr></thead>
           <tbody>
             {board.map((b) => (
-              <tr key={b.user_id}>
+              <ClickRow key={b.user_id} href={`/${locale}/hr/people/${b.user_id}?tab=attendance`}>
                 <td><strong>{b.name}</strong>{b.note && <div className="text-sec" style={{ fontSize: 12 }}>{b.note}</div>}</td>
                 <td><span className={`hr-day hr-day--${b.status}`}>{hl(ar, HR.day, b.status)}</span>{b.mode && b.mode !== "office" && <span className="mx-chip" style={{ marginInlineStart: 6 }}>{hl(ar, HR.mode, b.mode)}</span>}{b.excused && <div className="text-sec" style={{ fontSize: 12 }}>{T("بعذر (استئذان)", "Excused (permission)")}</div>}</td>
                 <td><span dir="ltr">{b.check_in ?? "—"}</span>{b.source === "manual" && <span className="text-sec"> ✎</span>}{b.in_distance != null && <div className="text-sec" style={{ fontSize: 12 }}>{T(`${Math.round(b.in_distance)} م`, `${Math.round(b.in_distance)} m`)}</div>}</td>
                 <td><span dir="ltr">{b.check_out ?? "—"}</span>{b.out_distance != null && <div className={`text-sec ${b.out_distance > 150 ? "hr-bad" : ""}`} style={{ fontSize: 12 }}>{T(`${Math.round(b.out_distance)} م`, `${Math.round(b.out_distance)} m`)}</div>}</td>
                 <td>{b.late_minutes ? mins(b.late_minutes, ar) : "—"}</td>
-                <td>{b.worked_minutes != null ? mins(b.worked_minutes, ar) : "—"}</td>
+                <td>{b.worked_minutes != null ? mins(b.worked_minutes, ar) : "—"}{(b.periods?.length ?? 0) > 1 && <div className="text-sec" style={{ fontSize: 12 }} dir="ltr" title={T("فترات اليوم", "Periods")}>{b.periods!.map((p) => `${p.in}–${p.out ?? "…"}`).join(" · ")}</div>}{!!b.break_minutes && <div className="text-sec" style={{ fontSize: 12 }}>{T(`استراحة ${mins(b.break_minutes, true)}`, `${mins(b.break_minutes, false)} break`)}</div>}</td>
                 <td><strong>{b.verified_minutes != null ? mins(b.verified_minutes, ar) : "—"}</strong>{!!b.away_minutes && <div className="text-sec" style={{ fontSize: 12 }}>{T(`خارج المكتب ${mins(b.away_minutes, true)}`, `${mins(b.away_minutes, false)} away`)}</div>}</td>
                 <td>{(b.flags ?? []).map((f) => <div key={f} className="hr-flagtxt">{hl(ar, HR.flag, f)}</div>)}{!(b.flags ?? []).length && "—"}</td>
                 {canEdit && <td><button className="btn btn-ghost btn-sm" onClick={() => setEdit(b)}>{T("تعديل", "Edit")}</button></td>}
-              </tr>
+              </ClickRow>
             ))}
           </tbody>
         </table></div></div>
@@ -354,7 +363,7 @@ function AttendanceTab({ locale, board: initial, report: r0, month: m0, canEdit 
           <thead><tr><th>{T("الموظف", "Employee")}</th><th>{T("نسبة الحضور", "Attendance")}</th><th>{T("حضور", "Present")}</th><th>{T("تأخير", "Late")}</th><th>{T("غياب", "Absent")}</th><th>{T("إجازة", "Leave")}</th><th>{T("عن بُعد / ميداني", "Remote / field")}</th><th>{T("استئذان", "Permission")}</th><th>{T("الساعات (مسجّلة / فعلية)", "Hours (recorded / actual)")}</th><th>{T("مخالفات", "Exceptions")}</th></tr></thead>
           <tbody>
             {report.rows.map((r) => (
-              <tr key={r.user_id}>
+              <ClickRow key={r.user_id} href={`/${locale}/hr/people/${r.user_id}?tab=attendance`}>
                 <td><strong>{r.name}</strong><div className="text-sec" style={{ fontSize: 12 }}>{T(`${r.working_days} يوم عمل`, `${r.working_days} working days`)}</div></td>
                 <td><div className="hr-pct"><div className="hr-meter"><i style={{ width: `${r.attendance_pct}%`, background: r.attendance_pct >= 95 ? "#2f7d4f" : r.attendance_pct >= 85 ? "#c58a1e" : "#b42318" }} /></div><span>{r.attendance_pct}%</span></div></td>
                 <td>{r.present}</td>
@@ -365,7 +374,7 @@ function AttendanceTab({ locale, board: initial, report: r0, month: m0, canEdit 
                 <td>{r.permission_minutes ? mins(r.permission_minutes, ar) : "—"}</td>
                 <td>{r.worked_hours} / <strong className={r.verified_hours < r.worked_hours * 0.9 ? "hr-bad" : ""}>{r.verified_hours}</strong>{r.away_minutes ? <div className="text-sec" style={{ fontSize: 12 }}>{T(`خارج المكتب ${mins(r.away_minutes, true)}`, `${mins(r.away_minutes, false)} away`)}</div> : null}</td>
                 <td className={r.exceptions ? "hr-bad" : ""}>{r.exceptions || "—"}{r.refused_checkins ? <div className="text-sec" style={{ fontSize: 12 }}>{T(`${r.refused_checkins} حضور مرفوض`, `${r.refused_checkins} refused`)}</div> : null}</td>
-              </tr>
+              </ClickRow>
             ))}
           </tbody>
         </table></div></div>
@@ -416,7 +425,7 @@ function Employees({ locale, rows, canEdit, companies }: { locale: string; rows:
         <thead><tr><th>{T("الموظف", "Employee")}</th><th>{T("الشركة", "Company")}</th><th>{T("القسم / المسمى", "Department / title")}</th><th>{T("المدير المباشر", "Manager")}</th><th>{T("تاريخ التعيين", "Hired")}</th><th>{T("رصيد الإجازة", "Leave left")}</th><th>{T("التذكرة", "Ticket")}</th><th>{T("الحالة", "Status")}</th><th /></tr></thead>
         <tbody>
           {shown.map((e) => (
-            <tr key={e.user_id}>
+            <ClickRow key={e.user_id} href={`/${locale}/hr/people/${e.user_id}`}>
               <td><a className="ap-link" href={`/${locale}/hr/people/${e.user_id}`}><strong>{e.name}</strong></a><div className="text-sec" style={{ fontSize: 12 }}>{[e.employee_no && `#${e.employee_no}`, e.phone].filter(Boolean).join(" · ") || e.username}</div></td>
               <td><span className="hr-comp" style={{ ["--cc" as string]: cname(e.company_id)?.color || "var(--color-primary)" }}>{cname(e.company_id)?.name ?? "—"}</span></td>
               <td>{e.department ?? "—"}<div className="text-sec" style={{ fontSize: 12 }}>{e.job_title ?? ""}</div></td>
@@ -426,7 +435,7 @@ function Employees({ locale, rows, canEdit, companies }: { locale: string; rows:
               <td>{hl(ar, HR.ticketEnt, e.ticket_entitlement)}{e.ticket_destination ? <div className="text-sec" style={{ fontSize: 12 }}>{e.ticket_destination}</div> : null}</td>
               <td><span className={`mx-chip ${e.employment_status === "active" ? "" : "hr-muted"}`}>{hl(ar, HR.emp, e.employment_status)}</span><div className="text-sec" style={{ fontSize: 12 }}>{hl(ar, HR.mode, e.work_mode)}{e.work_mode === "hybrid" && e.remote_days.length ? `: ${e.remote_days.map((d) => HR.weekday[d][ar ? 0 : 1]).join("، ")}` : ""}</div></td>
               <td className="ef-rowact"><a className="btn btn-ghost btn-sm" href={`/${locale}/hr/people/${e.user_id}`}>{T("الملف", "File")}</a>{canEdit && <button className="btn btn-ghost btn-sm" onClick={() => setEdit(e)}>{T("الإعدادات", "Settings")}</button>}</td>
-            </tr>
+            </ClickRow>
           ))}
         </tbody>
       </table></div></div>

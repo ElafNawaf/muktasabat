@@ -123,7 +123,7 @@ LOOKUPS: dict[str, Lookup] = {
         _lk("split_type", "Payment split type", "نوع توزيع الدفعة",
             ("owner_share", "Owner share", "حصة المالك"),
             ("management_fee", "Management fee", "أتعاب الإدارة"),
-            ("agent_fee", "Agent fee", "عمولة الوسيط"),
+            ("agent_fee", "Agent fee", "عمولة الوكيل"),
             ("ejar_fee", "Ejar fee", "رسوم إيجار")),
         _lk("expense_category", "Expense category", "تصنيف المصروف",
             ("maintenance", "Maintenance", "صيانة"), ("utilities", "Utilities", "مرافق"),
@@ -594,6 +594,41 @@ def _paid_rule(row: dict, ctx) -> list:
     return []
 
 
+def _bank_account_rule(row: dict, ctx) -> list:
+    o, a = row.get("owner_id"), row.get("agent_id")
+    if (o is None) == (a is None):
+        return [("owner_id", "Fill either the owner or the agent (one of them)",
+                 "حدّد المالك أو الوكيل (أحدهما فقط)")]
+    return []
+
+
+def _bank_link_rule(row: dict, ctx) -> list:
+    acc = ctx.record("bank_accounts", row.get("bank_account_id"))
+    b = ctx.record("buildings", row.get("building_id"))
+    if not acc or not b:
+        return []
+    if acc.get("owner_id") is not None:
+        if ctx.same(acc.get("owner_id"), b.get("owner_id")) is False:
+            return [("building_id", "The property belongs to a different owner than this account",
+                     "العقار يخص مالكًا غير صاحب هذا الحساب")]
+        holder_key = "owner_id"
+    else:
+        owner = ctx.record("owners", b.get("owner_id"))
+        if owner and ctx.same(owner.get("agent_id"), acc.get("agent_id")) is False:
+            return [("building_id", "The property's owner is not linked to this agent",
+                     "مالك العقار غير مرتبط بهذا الوكيل")]
+        holder_key = "agent_id"
+    same_holder = [
+        l for l in ctx.children("bank_account_links", "building_id", row.get("building_id"))
+        if (x := ctx.record("bank_accounts", l.get("bank_account_id")))
+        and x.get(holder_key) is not None and x.get(holder_key) == acc.get(holder_key)
+    ]
+    if len(same_holder) > 1:
+        return [("building_id", "This property is linked to more than one account of the same owner/agent",
+                 "العقار مربوط بأكثر من حساب لنفس المالك/الوكيل")]
+    return []
+
+
 # ── Sheets, in import (dependency) order ─────────────────────────────────────
 
 def _hr_profile_rule(row: dict, ctx) -> list:
@@ -651,7 +686,7 @@ SHEETS: list[Sheet] = [
         reference_only=True,
     ),
     Sheet(
-        "agents", "Agents", "Agents / brokers", "الوسطاء", m.Agent,
+        "agents", "Agents", "Agents / brokers", "الوكلاء", m.Agent,
         [
             _id(), *_names(150), _phone(), _email(),
             F("national_id", "National ID / Iqama", "رقم الهوية / الإقامة", max_len=20, fmt="saudi_id"),
@@ -667,7 +702,7 @@ SHEETS: list[Sheet] = [
             _id(),
             _enum("owner_type", "Owner type", "نوع المالك", "party_type", required=True, default="individual"),
             *_names(150),
-            _ref("agent_id", "Agent", "الوسيط", "agents"),
+            _ref("agent_id", "Agent", "الوكيل", "agents"),
             _phone(), _email(),
             _enum("id_type", "ID type", "نوع الهوية", "id_type", required=True, default="national_id"),
             F("national_id", "ID number", "رقم الهوية", max_len=20),
@@ -692,6 +727,24 @@ SHEETS: list[Sheet] = [
             _company_rule("owner_type"),
             _rep_id_rule,
         ],
+    ),
+    Sheet(
+        "bank_accounts", "Bank accounts", "Bank accounts (IBANs of owners & agents)",
+        "الحسابات البنكية (آيبانات الملاك والوكلاء)", m.BankAccount,
+        [
+            _id(),
+            _ref("owner_id", "Owner (blank for an agent's account)", "المالك (فارغ لحساب وكيل)", "owners"),
+            _ref("agent_id", "Agent (blank for an owner's account)", "الوكيل (فارغ لحساب مالك)", "agents"),
+            F("iban", "IBAN", "الآيبان", required=True, max_len=34, fmt="iban", width=28),
+            F("bank_name", "Bank (blank = from the IBAN)", "البنك (فارغ = من الآيبان)", max_len=100),
+            F("account_holder", "Account holder name", "اسم صاحب الحساب", max_len=150),
+            F("label", "Label", "وصف الحساب", max_len=100),
+            _bool("is_default", "Default account", "الحساب الافتراضي", False),
+            _created(),
+        ],
+        display="iban",
+        unique=[("owner_id", "iban"), ("agent_id", "iban")],
+        rules=[_bank_account_rule],
     ),
     Sheet(
         "management_companies", "Establishment", "Establishment (management company)",
@@ -782,6 +835,18 @@ SHEETS: list[Sheet] = [
         unique=[("building_code",)],
     ),
     Sheet(
+        "bank_account_links", "Account properties", "Which properties pay into which account",
+        "ربط الحسابات بالعقارات", m.BankAccountLink,
+        [
+            _id(),
+            _ref("bank_account_id", "Bank account", "الحساب البنكي", "bank_accounts", required=True),
+            _ref("building_id", "Property", "العقار", "buildings", required=True),
+        ],
+        display="id",
+        unique=[("bank_account_id", "building_id")],
+        rules=[_bank_link_rule],
+    ),
+    Sheet(
         "units", "Units", "Units", "الوحدات", m.Unit,
         [
             _id(),
@@ -795,8 +860,8 @@ SHEETS: list[Sheet] = [
             F("area_sqm", "Area (m²)", "المساحة (م²)", "float", min=0, width=12),
             _money("rent_amount", "Monthly rent", "الإيجار الشهري", default=0),
             _pct("management_percentage", "Management %", "نسبة الإدارة %", default=0),
-            F("agent_name", "Agent name", "اسم الوسيط", max_len=150),
-            _pct("agent_percentage", "Agent %", "نسبة الوسيط %", default=0),
+            F("agent_name", "Agent name", "اسم الوكيل", max_len=150),
+            _pct("agent_percentage", "Agent %", "نسبة الوكيل %", default=0),
             F("electric_invoice", "Electricity account", "حساب الكهرباء", max_len=50),
             F("water_invoice", "Water account", "حساب المياه", max_len=50),
             _money("ejar_fee", "Ejar fee", "رسوم إيجار", default=0),
@@ -918,7 +983,7 @@ SHEETS: list[Sheet] = [
             _ref("unit_id", "Unit", "الوحدة", "units", required=True),
             _ref("tenant_id", "Tenant", "المستأجر", "tenants"),
             _ref("management_contract_id", "Management contract", "عقد الإدارة", "management_contracts"),
-            _ref("agent_id", "Agent", "الوسيط", "agents"),
+            _ref("agent_id", "Agent", "الوكيل", "agents"),
             F("branch", "Branch", "الفرع", max_len=100),
             _enum("validity_type", "Validity", "صلاحية العقد", "validity_type"),
             F("start_date", "Start date", "تاريخ البداية", "date", required=True),
@@ -943,7 +1008,7 @@ SHEETS: list[Sheet] = [
             _money("services_amount", "Services", "الخدمات", default=0),
             _money("insurance_amount", "Deposit / insurance", "التأمين", default=0),
             _pct("vat_rate", "VAT %", "الضريبة %", default=15),
-            _pct("agent_percentage", "Agent %", "نسبة الوسيط %", default=0),
+            _pct("agent_percentage", "Agent %", "نسبة الوكيل %", default=0),
             _pct("management_percentage", "Management %", "نسبة الإدارة %", default=0),
             _enum("ejar_signed_by", "Ejar signatory", "الموقّع في إيجار", "ejar_signatory", required=True, default="property_manager"),
             _money("ejar_registration_fee", "Ejar registration fee", "رسوم التسجيل في إيجار", default=0),
@@ -1274,6 +1339,7 @@ SHEETS: list[Sheet] = [
             _enum("source", "Source", "المصدر", "attendance_source", required=True, default="manual"),
             F("note", "Note", "ملاحظة", max_len=300, width=30),
             F("away_minutes", "Minutes away from office", "دقائق خارج المقر", "int", min=0, max=1440, default=0, width=12),
+            F("break_minutes", "Break minutes between periods", "دقائق الاستراحة بين الفترات", "int", min=0, max=1440, default=0, width=12),
         ],
         display="day",
         unique=[("user_id", "day")],

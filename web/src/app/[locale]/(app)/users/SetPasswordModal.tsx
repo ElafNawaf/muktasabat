@@ -40,7 +40,7 @@ export function SetPasswordModal({
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (pw.length < 8) return setError(T("كلمة المرور 8 أحرف على الأقل.", "Password must be at least 8 characters."));
+    if (pw.length < 10 || !/\d/.test(pw) || !/[A-Za-z\u0600-\u06FF]/.test(pw)) return setError(T("كلمة المرور 10 أحرف على الأقل وتجمع بين حروف وأرقام.", "Password must be at least 10 characters with letters and numbers."));
     start(async () => {
       const res = await adminSetPassword(user.id, pw, notify);
       if (!res.ok) return setError(res.error);
@@ -82,7 +82,7 @@ export function SetPasswordModal({
               dir="ltr"
               type={show ? "text" : "password"}
               autoComplete="new-password"
-              minLength={8}
+              minLength={10}
               required
               value={pw}
               onChange={(e) => setPw(e.target.value)}

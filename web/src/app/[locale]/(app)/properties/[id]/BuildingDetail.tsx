@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { ImageGalleryEditor } from "@/components/ImageGalleryEditor";
-import { CustomFieldsCard } from "@/components/forms/CustomFields";
+import { CustomFieldItems } from "@/components/forms/CustomFields";
 import { usePermissions } from "@/components/PermissionsProvider";
 import { UNIT_STATUS, buildingTypeIcon, buildingTypeText, residenceText, type UnitStatus } from "@/lib/building-types";
 import { localizedCity, localizedDistrict } from "@/lib/filters";
@@ -16,6 +16,7 @@ import { BuildingFormModal } from "../BuildingFormModal";
 import type { UserPick } from "../page";
 import { UnitFormModal } from "../UnitFormModal";
 import { Portal } from "@/components/Portal";
+import { useRowLink } from "@/lib/row-link";
 
 type PayState = "paid" | "overdue" | "due_soon" | "upcoming";
 type OvUnit = {
@@ -60,6 +61,7 @@ const WO: Record<string, [string, string, string]> = {
 type Tab = "units" | "leases" | "money" | "maintenance" | "details";
 
 export function BuildingDetail({ ov, building, owners, users, units, locale }: { ov: BuildingOverview; building: Building; owners: Owner[]; users: UserPick[]; units: Unit[]; locale: string }) {
+  const rowLink = useRowLink();
   const router = useRouter();
   const { can } = usePermissions();
   const canEdit = can("properties", "edit");
@@ -218,7 +220,7 @@ export function BuildingDetail({ ov, building, owners, users, units, locale }: {
                 {ov.leases.map((l) => {
                   const pct = l.total_amount ? Math.round((100 * l.paid_amount) / l.total_amount) : 0;
                   return (
-                    <tr key={l.id} className={l.active ? undefined : "bd-dim"}>
+                    <tr key={l.id} {...rowLink(`/${locale}/contracts/${l.id}`, l.active ? "" : "bd-dim")}>
                       <td><span dir="ltr">{l.contract_number}</span></td>
                       <td>{l.unit}</td>
                       <td>{l.tenant_id ? <Link className="bd-link" href={`/${locale}/tenants/${l.tenant_id}`}>{l.tenant}</Link> : "—"}</td>
@@ -312,7 +314,6 @@ export function BuildingDetail({ ov, building, owners, users, units, locale }: {
 
       {tab === "details" && (
         <section className="bd-panel bd-two" key="details">
-          <CustomFieldsCard entity="building" id={ov.id} locale={locale} className="card" />
           <div className="card">
             <h3 className="bd-h3">{t("الموقع والعنوان الوطني", "Location & national address")}</h3>
             <dl className="bd-dl">
@@ -332,6 +333,7 @@ export function BuildingDetail({ ov, building, owners, users, units, locale }: {
                 [t("عداد الكهرباء", "Electricity meter"), ov.electricity_meter], [t("عداد المياه", "Water meter"), ov.water_meter],
                 [t("فئة السكن", "Residence"), residenceText(locale, ov.residence_type)],
               ] as [string, string | null | undefined][]).map(([a, b]) => <div key={a}><dt>{a}</dt><dd>{b || "—"}</dd></div>)}
+              <CustomFieldItems entity="building" id={ov.id} locale={locale} />
             </dl>
             {ov.notes && <p className="bd-notes">{ov.notes}</p>}
           </div>

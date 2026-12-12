@@ -434,8 +434,11 @@ def build_email(payment: Payment, kind: str, offset: int, rcpt: Recipients, toda
     tenant_name = escape((tenant.name_ar or tenant.name) if tenant else "—")
     tenant_phone = escape(tenant.phone or "") if tenant else ""
     owner_name = escape((owner.name_ar or owner.name) if owner else "—")
-    iban = (owner.iban or "") if owner else ""
-    bank = escape(f"{owner.bank_name or ''} ···{iban[-4:]}".strip() if iban else ((owner.bank_name or "—") if owner else "—"))
+    from api.bank_accounts import iban_for
+
+    iban, bank_name = iban_for(owner, building.id)
+    iban = iban or ""
+    bank = escape(f"{bank_name or ''} ···{iban[-4:]}".strip() if iban else (bank_name or "—"))
     ejar = escape(contract.ejar_contract_number or "—")
     responsible = escape(rcpt.responsible_name or "—")
 
@@ -527,7 +530,7 @@ def build_email(payment: Payment, kind: str, offset: int, rcpt: Recipients, toda
             ("أتعاب الإدارة", f"<span dir='ltr'>− {_sar(split.management_fee)}</span>", f"Management fee ({split.management_pct:g}%)"),
         ]
         if split.agent_fee:
-            rows.append(("عمولة الوسيط", f"<span dir='ltr'>− {_sar(split.agent_fee)}</span>", f"Agent fee ({split.agent_pct:g}%)"))
+            rows.append(("عمولة الوكيل", f"<span dir='ltr'>− {_sar(split.agent_fee)}</span>", f"Agent fee ({split.agent_pct:g}%)"))
         if split.ejar_fee:
             rows.append(("رسوم إيجار", f"<span dir='ltr'>− {_sar(split.ejar_fee)}</span>", "Ejar fee"))
         rows += [

@@ -25,6 +25,11 @@ export async function POST(req: Request) {
     cache: "no-store",
   });
 
+  if (res.status === 403 || res.status === 429) {
+    const err = (await res.json().catch(() => ({}))) as { detail?: unknown };
+    const message = typeof err.detail === "string" ? err.detail : "Sign-in blocked";
+    return NextResponse.json({ error: message, code: res.status === 429 ? "locked" : "blocked" }, { status: res.status });
+  }
   if (!res.ok) {
     const status = res.status === 401 ? 401 : res.status >= 500 ? 502 : res.status;
     const message =

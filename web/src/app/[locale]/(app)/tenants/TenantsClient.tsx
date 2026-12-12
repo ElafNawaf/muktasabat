@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { downloadBrandedTable } from "@/lib/branded-export";
 import { useMemo, useState, useTransition } from "react";
 
 import { ConfirmDialog } from "@/components/Modal";
@@ -36,6 +37,9 @@ type LeaseSummary = {
 };
 
 import { TenantCards, TenantKpis, type TenantSummary } from "./TenantCards";
+import { useRowLink } from "@/lib/row-link";
+import { BulkBar, SelCell, SelHead } from "@/components/BulkBar";
+import { useSelection } from "@/lib/use-selection";
 
 export function TenantsClient({
   tenants,
@@ -52,6 +56,7 @@ export function TenantsClient({
   buildings: Building[];
   locale: string;
 }) {
+  const rowLink = useRowLink();
   const t = useTranslations("tenants");
   const tForm = useTranslations("tenantForm");
   const tCommon = useTranslations("common");
@@ -100,58 +105,21 @@ export function TenantsClient({
     });
   };
 
-  const doExport = () => {
-    const headers = [
-      "id",
-      "tenant_type",
-      "name",
-      "name_en",
-      "name_ar",
-      "phone",
-      "national_id",
-      "date_of_birth",
-      "cr_number",
-      "cr_date",
-      "absher_phone",
-      "representative_name",
-      "representative_national_id",
-      "representative_date_of_birth",
-      "tax_number",
-      "email",
-      "companions",
-    ];
-    const rows = filtered.map((tn) =>
-      [
-        tn.id,
-        tn.tenant_type,
-        tn.name,
-        tn.name_en,
-        tn.name_ar,
-        tn.phone,
-        tn.national_id,
-        tn.date_of_birth,
-        tn.cr_number,
-        tn.cr_date,
-        tn.absher_phone,
-        tn.representative_name,
-        tn.representative_national_id,
-        tn.representative_date_of_birth,
-        tn.tax_number,
-        tn.email,
-        JSON.stringify(tn.companions ?? []),
-      ]
-        .map((v) => (v == null ? "" : String(v).replace(/"/g, '""')))
-        .map((v) => `"${v}"`)
-        .join(","),
-    );
-    const csv = [headers.join(","), ...rows].join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `tenants-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const doExport = (only?: number[]) => {
+    const ar = locale === "ar";
+    const kind = (k?: string | null) => (k === "company" ? (ar ? "منشأة" : "Company") : ar ? "فرد" : "Individual");
+    void downloadBrandedTable({
+      title: ar ? "قائمة المستأجرين" : "Tenants",
+      filename: `tenants-${new Date().toISOString().slice(0, 10)}`,
+      locale,
+      header: ar
+        ? ["#", "الاسم", "النوع", "الجوال", "رقم الهوية", "تاريخ الميلاد", "السجل التجاري", "تاريخ السجل", "جوال أبشر", "اسم الممثل", "هوية الممثل", "الرقم الضريبي", "البريد", "المرافقون"]
+        : ["#", "Name", "Type", "Phone", "National ID", "Date of birth", "CR number", "CR date", "Absher phone", "Representative", "Representative ID", "VAT number", "Email", "Companions"],
+      rows: (only ? filtered.filter((x) => only.includes(x.id)) : filtered).map((tn) => [
+        tn.id, (ar ? tn.name_ar : tn.name_en) || tn.name, kind(tn.tenant_type), tn.phone, tn.national_id, tn.date_of_birth, tn.cr_number, tn.cr_date,
+        tn.absher_phone, tn.representative_name, tn.representative_national_id, tn.tax_number, tn.email, (tn.companions ?? []).length || "",
+      ]),
+    });
   };
 
   const summaries = useMemo(() => {
@@ -267,6 +235,7 @@ export function TenantsClient({
       return s + (u ? u.rent_amount : 0);
     }, 0);
 
+  const sel = useSelection(filtered.map((x) => x.id));
   return (
     <div className="page screen-enter">
       <div className="page-header">
@@ -275,7 +244,7 @@ export function TenantsClient({
           <div className="page-subtitle">{t("subtitle")}</div>
         </div>
         <div style={{ display: "flex", gap: 8 }}>
-          <button className="btn btn-secondary" onClick={doExport}>
+          <button className="btn btn-secondary" onClick={() => doExport()}>
             <span className="ms">file_download</span> {tCommon("export")}
           </button>
           {canCreate && (
@@ -380,10 +349,12 @@ export function TenantsClient({
         />
       </FilterBar>
 
-      {filtered.length === 0 ? (
+<BulkBar sel={sel} locale={locale} entity="tenants" canDelete={canDelete} noun={["مستأجر", "tenant(s)"]} nameOf={(id) => tenants.find((x) => x.id === id)?.name ?? `#${id}`} onExport={(ids) => doExport(ids)} />
+            {filtered.length === 0 ? (
         <Empty icon="person" title={t("noTenants")} subtitle={t("noTenantsHint")} />
       ) : view === "grid" && summary.length > 0 ? (
         <TenantCards
+          sel={sel}
           rows={(() => { const m = new Map(summary.map((x) => [x.id, x])); return filtered.map((tn) => m.get(tn.id)).filter((x): x is TenantSummary => !!x); })()}
           locale={locale}
           onEdit={(id) => { const tn = tenants.find((x) => x.id === id); if (tn) openEdit(tn); }}
@@ -543,6 +514,7 @@ export function TenantsClient({
             <table className="tbl">
               <thead>
                 <tr>
+                  <SelHead sel={sel} locale={locale} />
                   <th>{tCommon("name")}</th>
                   <th>{tForm("tenantType")}</th>
                   <th>{tCommon("nationalId")}</th>
@@ -558,7 +530,8 @@ export function TenantsClient({
                   const c = tenantColor(tn.id);
                   const tenantType = tn.tenant_type ?? "individual";
                   return (
-                    <tr key={tn.id}>
+                    <tr key={tn.id} {...rowLink(`/${locale}/tenants/${tn.id}`)}>
+                    <SelCell sel={sel} id={tn.id} locale={locale} label={tn.name} />
                       <td>
                         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                           <div

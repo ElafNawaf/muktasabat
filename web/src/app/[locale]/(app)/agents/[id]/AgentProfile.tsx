@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useState } from "react";
 
-import { CustomFieldsCard } from "@/components/forms/CustomFields";
+import { BankAccountsCard } from "@/components/BankAccountsEditor";
+import { CustomFieldItems } from "@/components/forms/CustomFields";
 import { usePermissions } from "@/components/PermissionsProvider";
 import type { Agent } from "@/lib/types";
 
@@ -65,7 +66,7 @@ export function AgentProfile({ ov, agent, locale }: { ov: AgentOverview; agent: 
           <span className={`tc-state tc-state--${st.tone}`}><span className="ms ms-sm">{st.icon}</span>{t(st.ar, st.en)}</span>
           <h1>{name}</h1>
           <p>
-            {t("وسيط عقاري", "Real-estate agent")}
+            {t("وكيل عقاري", "Real-estate agent")}
             {ov.national_id ? <> · <span dir="ltr">{ov.national_id}</span></> : null}
             {ov.created_at ? ` · ${t("منذ", "since")} ${fmtD(ov.created_at)}` : ""}
           </p>
@@ -113,7 +114,7 @@ export function AgentProfile({ ov, agent, locale }: { ov: AgentOverview; agent: 
 
           {tab === "leases" && (
             <section className="card tp2-card" key="leases">
-              {ov.leases.length === 0 ? <p className="text-sec">{t("لم يُربط بهذا الوسيط أي عقد بعد. اختره في حقل الوسيط عند إنشاء العقد.", "No leases are linked to this agent yet. Pick them in the agent field when creating a lease.")}</p> : (
+              {ov.leases.length === 0 ? <p className="text-sec">{t("لم يُربط بهذا الوكيل أي عقد بعد. اختره في حقل الوكيل عند إنشاء العقد.", "No leases are linked to this agent yet. Pick them in the agent field when creating a lease.")}</p> : (
                 <ul className="bd-list">
                   {ov.leases.map((l) => (
                     <li key={l.id} className={l.active ? undefined : "is-dim"}>
@@ -144,7 +145,7 @@ export function AgentProfile({ ov, agent, locale }: { ov: AgentOverview; agent: 
 
           {tab === "owners" && (
             <section className="card tp2-card" key="owners">
-              {ov.owners_detail.length === 0 ? <p className="text-sec">{t("لا يوجد ملاك مرتبطون. اربط الوسيط من ملف المالك.", "No linked owners. Link the agent from an owner's profile.")}</p> : (
+              {ov.owners_detail.length === 0 ? <p className="text-sec">{t("لا يوجد ملاك مرتبطون. اربط الوكيل من ملف المالك.", "No linked owners. Link the agent from an owner's profile.")}</p> : (
                 <ul className="bd-list">
                   {ov.owners_detail.map((o) => (
                     <li key={o.id}>
@@ -160,20 +161,14 @@ export function AgentProfile({ ov, agent, locale }: { ov: AgentOverview; agent: 
         </div>
 
         <aside className="tp2-side">
-          <CustomFieldsCard entity="agent" id={ov.id} locale={locale} />
-          <section className="card tp2-card">
-            <h3 className="bd-h3">{t("الحساب البنكي", "Bank account")}</h3>
-            <dl className="bd-dl">
-              <div><dt>{t("البنك", "Bank")}</dt><dd>{ov.bank_name || "—"}</dd></div>
-              <div><dt>IBAN</dt><dd dir="ltr" className="mono">{ov.iban || "—"}</dd></div>
-            </dl>
-          </section>
+          <BankAccountsCard accounts={agent?.bank_accounts} locale={locale} fallback={ov} onEdit={can("agents", "edit") ? () => setEdit(true) : undefined} />
           <section className="card tp2-card">
             <h3 className="bd-h3">{t("بيانات التواصل", "Contact")}</h3>
             <dl className="bd-dl">
               {([[t("الجوال", "Mobile"), ov.phone], [t("البريد", "Email"), ov.email], [t("رقم الهوية", "ID number"), ov.national_id]] as [string, string | null | undefined][]).map(([a, b]) => (
                 <div key={a}><dt>{a}</dt><dd dir={/^[\d+\s@.a-z-]+$/i.test(b ?? "") ? "ltr" : undefined}>{b || "—"}</dd></div>
               ))}
+              <CustomFieldItems entity="agent" id={ov.id} locale={locale} />
             </dl>
             {ov.notes && <p className="bd-notes">{ov.notes}</p>}
           </section>

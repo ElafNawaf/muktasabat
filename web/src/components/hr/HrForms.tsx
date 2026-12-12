@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 
 import { Modal } from "@/components/Modal";
-import { hrBook, hrCancel, hrCreate, hrDecide, hrGet } from "@/lib/hr-actions";
+import { hrBook, hrCancel, hrCreate, hrDecide, hrGet, hrReopen } from "@/lib/hr-actions";
 import { HR, hl, statusClass, type HrReq } from "@/lib/hr-labels";
 
 type Opt = { id: number; name: string };
@@ -208,8 +208,24 @@ export function RequestDrawer({ id, locale, onClose, can, meId }: {
             <button className="btn btn-primary btn-sm" disabled={pending || !book.ref} onClick={() => run(hrBook(r.id, { booking_ref: book.ref, actual_cost: book.cost ? Number(book.cost) : null }, locale))}>{T("تسجيل الحجز", "Record booking")}</button>
           </div>
         )}
+        {can.edit && ["cancelled", "rejected"].includes(r.status) && (
+          <div className="mx-panel mx-reopen">
+            <p className="text-sec">{r.status === "cancelled" ? T("أُلغي هذا الطلب. يمكنك التراجع وإعادته لقائمة الاعتماد.", "This request was cancelled. You can undo that and send it back for approval.") : T("رُفض هذا الطلب. يمكنك التراجع وإعادته لقائمة الاعتماد.", "This request was rejected. You can undo that and send it back for approval.")}</p>
+            <button className="btn btn-primary btn-sm" disabled={pending} onClick={() => run(hrReopen(r.id, locale))}><span className="ms ms-sm" aria-hidden>undo</span>{T("تراجع وإعادة للاعتماد", "Undo and send for approval")}</button>
+          </div>
+        )}
         {(r.status === "pending" && own) || (can.edit && ["pending", "approved"].includes(r.status)) ? (
-          <div><button className="btn btn-ghost btn-sm mx-danger" disabled={pending} onClick={() => run(hrCancel(r.id, locale))}>{T("إلغاء الطلب", "Cancel request")}</button></div>
+          <div className="mx-cancel-row">
+            <button className="btn btn-ghost btn-sm mx-danger" disabled={pending}
+              onClick={() => {
+                const msg = r.status === "approved"
+                  ? T(`إلغاء الطلب المعتمد ${r.number}؟ سيُلغى اعتماده.`, `Cancel the approved request ${r.number}? Its approval will be withdrawn.`)
+                  : T(`إلغاء الطلب ${r.number}؟`, `Cancel request ${r.number}?`);
+                if (window.confirm(msg)) run(hrCancel(r.id, locale));
+              }}>
+              {r.status === "approved" ? T("إلغاء الطلب المعتمد", "Cancel approved request") : T("إلغاء الطلب", "Cancel request")}
+            </button>
+          </div>
         ) : null}
         {err && <p className="mx-err">{err}</p>}
 

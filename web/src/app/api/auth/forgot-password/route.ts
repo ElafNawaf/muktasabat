@@ -20,8 +20,10 @@ export async function POST(req: Request) {
   });
 
   const data = await res.json().catch(() => ({}));
+  if (res.status === 422) return NextResponse.json({ error: "Enter a valid email address" }, { status: 400 });
+  if (res.status === 429) return NextResponse.json({ error: "Too many requests. Please wait and try again." }, { status: 429 });
   if (!res.ok) {
-    return NextResponse.json({ error: "Request failed" }, { status: 500 });
+    return NextResponse.json({ error: "Request failed" }, { status: 502 });
   }
 
   return NextResponse.json(data);

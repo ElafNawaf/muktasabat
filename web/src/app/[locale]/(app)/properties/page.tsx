@@ -47,7 +47,9 @@ export default async function PropertiesPage({
 export type UserPick = {
   id: number;
   username: string;
-  email: string;
+  email?: string;
+  full_name?: string | null;
+  full_name_ar?: string | null;
   role: string;
   is_active_user: boolean;
 };

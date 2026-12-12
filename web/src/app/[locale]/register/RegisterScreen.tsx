@@ -2,16 +2,34 @@
 
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 import { BrandLogo } from "@/components/BrandLogo";
 import { ThemeToggleButton } from "@/components/ThemeToggleButton";
 import { LoginSky } from "@/components/LoginSky";
 
-export function RegisterScreen() {
+// Server messages (English) shown in Arabic on the Arabic screen.
+const AR_ERRORS: [RegExp, string][] = [
+  [/invitation only/i, "التسجيل بالدعوة فقط. تواصل مع مسؤول النظام."],
+  [/Too many/i, "محاولات كثيرة. انتظر قليلاً ثم حاول مجدداً."],
+  [/Temporary email/i, "لا يمكن استخدام بريد مؤقت. استخدم بريد العمل."],
+  [/company email/i, "التسجيل متاح لبريد الشركة فقط."],
+  [/reserved/i, "اسم المستخدم محجوز. اختر اسماً آخر."],
+  [/Username: 3/i, "اسم المستخدم: 3–40 حرفاً إنجليزياً أو رقماً أو (. - _)."],
+  [/at least 10/i, "يجب أن تكون كلمة المرور 10 أحرف على الأقل."],
+  [/letters and numbers/i, "يجب أن تحتوي كلمة المرور على حروف وأرقام."],
+  [/too common/i, "كلمة المرور شائعة جداً. اختر كلمة أقوى."],
+  [/must not contain your/i, "يجب ألا تحتوي كلمة المرور على اسم المستخدم أو البريد."],
+];
+export const localizeAuthError = (msg: string, locale: string) =>
+  locale === "ar" ? AR_ERRORS.find(([re]) => re.test(msg))?.[1] ?? msg : msg;
+
+export function RegisterScreen({ open = true }: { open?: boolean }) {
   const t = useTranslations("registerPage");
   const locale = useLocale();
   const otherLocale = locale === "en" ? "ar" : "en";
+  const startedAt = useRef(Date.now());
+  const [website, setWebsite] = useState(""); // honeypot — hidden from people
 
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
@@ -27,7 +45,7 @@ export function RegisterScreen() {
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    if (password.length < 6) {
+    if (password.length < 10 || !/\d/.test(password) || !/[A-Za-z\u0600-\u06FF]/.test(password)) {
       setError(t("weakPassword"));
       return;
     }
@@ -40,7 +58,7 @@ export function RegisterScreen() {
       const res = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, email, password }),
+        body: JSON.stringify({ username, email, password, website, elapsed_ms: Date.now() - startedAt.current }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         error?: string;
@@ -59,7 +77,7 @@ export function RegisterScreen() {
         return;
       }
       if (!res.ok) {
-        setError(data.error || t("failed"));
+        setError(data.error ? localizeAuthError(data.error, locale) : t("failed"));
         return;
       }
       setSubmittedEmail(data.email ?? email);
@@ -87,6 +105,33 @@ export function RegisterScreen() {
     if (data.debug_verify_url) {
       setDebugVerifyUrl(`/${locale}${data.debug_verify_url}`);
     }
+  }
+
+  if (!open) {
+    return (
+      <div className="login-page">
+        <LoginSky />
+        <ThemeToggleButton />
+        <Link className="lang-toggle login-lang" href={`/${otherLocale}/register`}>
+          {locale === "en" ? "العربية" : "English"}
+        </Link>
+        <div className="login-card screen-enter" style={{ textAlign: "center" }}>
+          <div className="brand-block">
+            <div className="brand-mark" style={{ width: 56, height: 56, borderRadius: 14 }}>
+              <BrandLogo size={42} />
+            </div>
+            <h1>شركة مكتسبات العقارية</h1>
+            <div className="en-name">Muktasabat Real Estate</div>
+          </div>
+          <span className="ms" style={{ fontSize: 44, color: "var(--color-text-secondary)" }}>lock_person</span>
+          <h2 style={{ margin: "8px 0 0", fontSize: "1.2rem" }}>{t("closedTitle")}</h2>
+          <p style={{ color: "var(--color-text-secondary)", fontSize: 14, lineHeight: 1.7 }}>{t("closedHint")}</p>
+          <div className="login-foot" style={{ marginTop: 16 }}>
+            <Link href={`/${locale}/login`}>{t("signIn")}</Link>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (submittedEmail) {
@@ -164,6 +209,9 @@ export function RegisterScreen() {
         </p>
 
         <div className="form-fields">
+          <div aria-hidden="true" style={{ position: "absolute", left: "-10000px", width: 1, height: 1, overflow: "hidden" }}>
+            <label>Website<input tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} name="website" /></label>
+          </div>
           <div className="field">
             <label>{t("username")}</label>
             <input
@@ -197,7 +245,8 @@ export function RegisterScreen() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
-                minLength={6}
+                minLength={10}
+                aria-describedby="pw-hint"
               />
               <button
                 type="button"
@@ -208,6 +257,7 @@ export function RegisterScreen() {
                 <span className="ms ms-sm">{showPw ? "visibility_off" : "visibility"}</span>
               </button>
             </div>
+            <small id="pw-hint" className="text-sec" style={{ fontSize: 11.5 }}>{t("passwordHint")}</small>
           </div>
           <div className="field">
             <label>{t("confirmPassword")}</label>

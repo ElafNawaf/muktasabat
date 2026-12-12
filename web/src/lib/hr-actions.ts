@@ -36,6 +36,7 @@ export async function hrMyAttendance(month: string) { return call(() => api.get(
 export async function hrCreate(body: Record<string, unknown>, locale: string) { return call(() => api.post(`${B}/requests?locale=${locale}`, body)); }
 export async function hrGet(id: number, locale: string) { return call(() => api.get(`${B}/requests/${id}?locale=${locale}`), false); }
 export async function hrCancel(id: number, locale: string) { return call(() => api.post(`${B}/requests/${id}/cancel?locale=${locale}`, {})); }
+export async function hrReopen(id: number, locale: string) { return call(() => api.post(`${B}/requests/${id}/reopen?locale=${locale}`, {})); }
 export async function hrDecide(id: number, approve: boolean, note: string | undefined, locale = "ar") {
   return call(() => api.post(`${B}/requests/${id}/decision?locale=${locale}`, { approve, note }));
 }
@@ -44,7 +45,7 @@ export async function hrBook(id: number, body: { booking_ref: string; actual_cos
 }
 export async function hrSaveEmployee(userId: number, body: Record<string, unknown>) { return call(() => api.put(`${B}/employees/${userId}`, body)); }
 export async function hrAttendanceDay(day: string, locale: string) { return call(() => api.get(`${B}/attendance?day=${day}&locale=${locale}`), false); }
-export async function hrAttendanceReport(month: string, locale: string) { return call(() => api.get(`${B}/attendance/report?month=${month}&locale=${locale}`), false); }
+export async function hrAttendanceReport(month: string, locale: string, toMonth?: string) { return call(() => api.get(`${B}/attendance/report?month=${month}${toMonth ? `&to_month=${toMonth}` : ""}&locale=${locale}`), false); }
 export async function hrAttendanceUser(userId: number, month: string) { return call(() => api.get(`${B}/attendance/${userId}?month=${month}`), false); }
 export async function hrSetAttendance(body: Record<string, unknown>) { return call(() => api.put(`${B}/attendance`, body)); }
 export async function hrSaveSettings(body: Record<string, unknown>) { return call(() => api.put(`${B}/settings`, body)); }

@@ -57,6 +57,7 @@ DEFAULT_ROLES: list[dict] = [
     },
     {
         "code": "manager",
+        "data_scope": "assigned",
         "label_en": "Property Manager",
         "label_ar": "مدير عقارات",
         "description_en": "Manage assigned buildings, contracts and payments. Cannot delete users.",
@@ -232,6 +233,16 @@ DEFAULT_ROLES: list[dict] = [
         "description_ar": "بدون صلاحيات على الوحدات. يستخدم خدماتي فقط: الحضور والإجازات والطلبات وملفه الوظيفي والهيكل التنظيمي. مناسب لموظفي جميع شركات المجموعة.",
         "color": "#64748B",
         "system": False,
+        "permissions": _build({}),
+    },
+    {
+        "code": "pending",
+        "label_en": "Awaiting role",
+        "label_ar": "بانتظار تحديد الصلاحية",
+        "description_en": "New sign-ups. No access to any data or screen until an administrator assigns a real role.",
+        "description_ar": "الحسابات المسجّلة حديثًا. لا وصول لأي بيانات أو شاشة حتى يحدد المسؤول دورًا فعليًا.",
+        "color": "#B45309",
+        "system": True,
         "permissions": _build({}),
     },
     {

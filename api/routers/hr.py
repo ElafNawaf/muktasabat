@@ -9,6 +9,7 @@ Management endpoints use the `hr` permission module:
 from __future__ import annotations
 
 import calendar
+import json
 import logging
 import math
 import uuid
@@ -358,6 +359,34 @@ def mode_for(db: Session, p: Optional[HrProfile], user_id: int, d: date) -> tupl
     return "office", None
 
 
+MAX_PERIODS = 6
+
+
+def period_list(att: Optional[Attendance]) -> list[dict]:
+    """Closed periods of the day plus the open one (out=None)."""
+    if not att or not att.check_in:
+        return []
+    try:
+        done = json.loads(att.periods) if att.periods else []
+    except ValueError:
+        done = []
+    if not done and att.check_out and not (att.break_minutes or 0):
+        return [{"in": att.check_in.strftime("%H:%M"), "out": att.check_out.strftime("%H:%M")}]
+    out = list(done)
+    if not att.check_out:
+        out.append({"in": (att.period_in or att.check_in).strftime("%H:%M"), "out": None})
+    return out
+
+
+def close_period(att: Attendance, at: time) -> None:
+    try:
+        done = json.loads(att.periods) if att.periods else []
+    except ValueError:
+        done = []
+    done.append({"in": (att.period_in or att.check_in).strftime("%H:%M"), "out": at.strftime("%H:%M")})
+    att.periods = json.dumps(done)
+
+
 def verified_minutes(att: Attendance, now: datetime) -> Optional[int]:
     """Time we can vouch for. Office days: from check-in until the employee
     left the geofence (if they left without checking out, or checked out far
@@ -375,7 +404,7 @@ def verified_minutes(att: Attendance, now: datetime) -> Optional[int]:
         far_checkout = att.check_out and att.out_distance is not None and att.out_distance > CHECKOUT_TOLERANCE_M
         if (att.outside_since or far_checkout) and att.last_inside_at:
             end = min(end, att.last_inside_at)
-    total = max(0, int((end - start).total_seconds() // 60))
+    total = max(0, int((end - start).total_seconds() // 60) - (att.break_minutes or 0))
     return max(0, total - (att.away_minutes or 0)) if att.mode == "office" else total
 
 
@@ -392,7 +421,7 @@ def _day_status(db: Session, s: HrSettings, p: Optional[HrProfile], user_id: int
                                                      HrRequest.start_date == d, HrRequest.permission_type == "late_arrival"))
             if perm and perm.to_time and att.check_in <= time(perm.to_time.hour, perm.to_time.minute):
                 excused = True
-    worked = _minutes(att.check_in, att.check_out) if att and att.check_in and att.check_out else None
+    worked = max(0, _minutes(att.check_in, att.check_out) - (att.break_minutes or 0)) if att and att.check_in and att.check_out else None
     if lv:
         st = "on_leave"
     elif not att and (d < s.attendance_from or (p and p.employment_status in ("excluded", "resigned", "terminated"))):
@@ -427,7 +456,8 @@ def _day_status(db: Session, s: HrSettings, p: Optional[HrProfile], user_id: int
             "early_leave_minutes": early, "leave_type": lv.leave_type if lv else None,
             "check_in": att.check_in.strftime("%H:%M") if att and att.check_in else None,
             "check_out": att.check_out.strftime("%H:%M") if att and att.check_out else None,
-            "source": att.source if att else None, "note": att.note if att else None}
+            "source": att.source if att else None, "note": att.note if att else None,
+            "periods": period_list(att), "break_minutes": att.break_minutes if att else 0}
 
 
 # ───────────────────────── schemas ─────────────────────────
@@ -625,8 +655,11 @@ def check_in(db: DbSession, user: CurrentUser, loc: LocIn = LocIn()):
     s = _settings(db)
     n = local_now()
     att = db.scalar(select(Attendance).where(Attendance.user_id == user.id, Attendance.day == n.date()))
-    if att and att.check_in:
-        raise HTTPException(status.HTTP_409_CONFLICT, "You have already checked in today.")
+    if att and att.check_in and not att.check_out:
+        raise HTTPException(status.HTTP_409_CONFLICT, "You're already checked in.")
+    resuming = bool(att and att.check_in and att.check_out)
+    if resuming and len(period_list(att)) >= MAX_PERIODS:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"You can record up to {MAX_PERIODS} periods a day. Ask HR to adjust today's attendance.")
     if _leave_on(db, user.id, n.date()):
         raise HTTPException(status.HTTP_409_CONFLICT, "You're on approved leave today.")
     p = _profile(db, user.id)
@@ -639,10 +672,30 @@ def check_in(db: DbSession, user: CurrentUser, loc: LocIn = LocIn()):
         st = st if inside else None
         if wl and wl.from_time and n.time() < wl.from_time.replace(second=0) and mode == "field":
             pass  # early start on a field day is allowed; times are informative
+    now_t = time(n.hour, n.minute)
+    if resuming:
+        # Back for another period: the gap since the last check-out is a break.
+        if not att.periods:  # day recorded before periods existed → it was one period
+            att.periods = json.dumps([{"in": att.check_in.strftime("%H:%M"), "out": att.check_out.strftime("%H:%M")}])
+        att.break_minutes = (att.break_minutes or 0) + max(0, _minutes(att.check_out, now_t))
+        att.check_out, att.period_in, att.auto_closed = None, now_t, False
+        att.out_lat = att.out_lng = att.out_accuracy = att.out_distance = None
+        att.out_site_id = None
+        if mode != att.mode and att.mode != "office":
+            att.mode = mode
+        _ping(db, user.id, n, "check_in", loc, d, inside, f"{mode}:resume")
+        att.last_ping_at = n
+        att.last_inside_at = n if (att.mode == "office" and inside is not False) else att.last_inside_at
+        att.outside_since = None
+        db.commit()
+        return {"ok": True, "check_in": now_t.strftime("%H:%M"), "resumed": True, "periods": period_list(att),
+                "break_minutes": att.break_minutes, "mode": att.mode, "distance": d,
+                "site": site_name(st, "ar") if st and inside else None, "site_en": site_name(st, "en") if st and inside else None}
     if att is None:
         att = Attendance(user_id=user.id, day=n.date())
         db.add(att)
-    att.check_in, att.source, att.mode = time(n.hour, n.minute), "web", mode
+    att.check_in, att.source, att.mode = now_t, "web", mode
+    att.period_in, att.periods, att.break_minutes = now_t, None, 0
     att.in_lat, att.in_lng, att.in_accuracy, att.in_distance = loc.lat, loc.lng, loc.accuracy, d
     att.in_site_id = st.id if st and inside else None
     att.last_ping_at = n
@@ -689,12 +742,14 @@ def check_out(db: DbSession, user: CurrentUser, loc: LocIn = LocIn()):
             att.last_inside_at = n
             att.outside_since = None
     att.check_out = time(n.hour, n.minute)
+    close_period(att, att.check_out)
     att.out_lat, att.out_lng, att.out_accuracy, att.out_distance = loc.lat, loc.lng, loc.accuracy, d
     att.out_site_id = st.id if st and inside else None
     att.last_ping_at = n
     _ping(db, user.id, n, "check_out", loc, d, inside)
     db.commit()
     return {"ok": True, "check_out": att.check_out.strftime("%H:%M"), "verified_minutes": verified_minutes(att, n),
+            "periods": period_list(att), "break_minutes": att.break_minutes,
             "away": bool(att.mode == "office" and not anywhere and d is not None and d > CHECKOUT_TOLERANCE_M),
             "site": site_name(st, "ar") if st and inside else None, "site_en": site_name(st, "en") if st and inside else None}
 
@@ -809,6 +864,11 @@ def create_request(payload: RequestIn, db: DbSession, user: CurrentUser, locale:
                 raise HTTPException(status.HTTP_409_CONFLICT,
                                     f"Not enough annual leave: {r.days:g} working days requested, {b['remaining']:g} remaining.")
     elif payload.kind == "work_location":
+        prof = db.scalar(select(HrProfile).where(HrProfile.user_id == target_id))
+        if (payload.location_type or "remote") == "remote" and prof is not None and prof.work_mode == "remote":
+            raise HTTPException(status.HTTP_409_CONFLICT,
+                                "لا حاجة لطلب عمل عن بُعد: أنت مسجَّل للعمل عن بُعد بشكل دائم، سجّل حضورك مباشرة. | "
+                                "No request needed: you're set to work remotely permanently — just check in.")
         r.location_type, r.location_note = payload.location_type, (payload.location_note or "").strip() or None
         r.end_date = payload.end_date or payload.start_date
         r.from_time, r.to_time = payload.from_time, payload.to_time
@@ -868,8 +928,29 @@ def cancel_request(rid: int, db: DbSession, user: CurrentUser, locale: str = Que
     if r.status == "approved" and r.start_date and r.start_date < today_riyadh():
         raise HTTPException(status.HTTP_409_CONFLICT, "This request has already started.")
     r.status = "cancelled"
+    wf.cancel(db, "hr_request", r.id)
     _log(db, r, _uname(user, "ar"), "cancelled")
     db.commit()
+    return _out(db, r, locale, detail=True)
+
+
+@router.post("/requests/{rid}/reopen")
+def reopen_request(rid: int, db: DbSession, user: Perm("hr", "edit"), locale: str = Query("ar", pattern="^(ar|en)$")):
+    """Undo a cancellation or rejection: the request goes back to "pending" with a fresh
+    approval round, so it appears in Approvals again and can be approved."""
+    r = _get(db, rid)
+    if r.status not in ("cancelled", "rejected"):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Only a cancelled or rejected request can be reopened (this one is {r.status}).")
+    r.status = "pending"
+    r.decided_by_id, r.decided_at, r.decision_note = None, None, None
+    _log(db, r, _uname(user, "ar"), "reopened")
+    db.commit()
+    tasks = wf.start(db, "hr_request", r.id, _wf_ctx(r))
+    db.commit()
+    if not tasks:
+        _finalize(db, r, None, True, None)
+    else:
+        _wf_notify_step(db, r, db.get(User, r.user_id), tasks[0])
     return _out(db, r, locale, detail=True)
 
 
@@ -1118,12 +1199,57 @@ def employee_month(db: Session, s: HrSettings, u: User, first: date, last: date,
     return row, days
 
 
-@router.get("/attendance/report")
-def attendance_report(db: DbSession, user: Perm("hr", "view"), month: Optional[str] = None, locale: str = Query("ar", pattern="^(ar|en)$")):
-    s = _settings(db)
+def _month_range(month: Optional[str], to_month: Optional[str]) -> tuple[date, date]:
+    """From the first day of `month` to the last day of `to_month` (same month when empty); at most 24 months."""
     first, last = _month(month)
+    if to_month:
+        a, b = _month(to_month)
+        if a < first:  # given backwards: swap
+            first = a
+        else:
+            last = b
+        if (last.year - first.year) * 12 + last.month - first.month >= 24:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "The range can be at most 24 months.")
+    return first, last
+
+
+@router.get("/attendance/report")
+def attendance_report(db: DbSession, user: Perm("hr", "view"), month: Optional[str] = None, to_month: Optional[str] = None,
+                      locale: str = Query("ar", pattern="^(ar|en)$")):
+    s = _settings(db)
+    first, last = _month_range(month, to_month)
     rows = [employee_month(db, s, u, first, last, locale)[0] for u in _staff(db, working_only=True)]
-    return {"month": first.strftime("%Y-%m"), "from": first.isoformat(), "to": last.isoformat(), "rows": rows}
+    return {"month": first.strftime("%Y-%m"), "to_month": last.strftime("%Y-%m"), "from": first.isoformat(), "to": last.isoformat(), "rows": rows}
+
+
+@router.get("/attendance/report.xlsx")
+def attendance_report_xlsx(db: DbSession, user: Perm("hr", "view"), month: Optional[str] = None, to_month: Optional[str] = None, locale: str = Query("ar", pattern="^(ar|en)$")):
+    """The monthly report as a branded Excel file (Muktasabat letterhead)."""
+    from fastapi.responses import Response
+
+    from api.hr_people_models import HrCompany
+    from api.services.attendance_xlsx import build
+
+    s = _settings(db)
+    first, last = _month_range(month, to_month)
+    comps = {c.id: c for c in db.scalars(select(HrCompany)).all()}
+    prof = {p.user_id: p for p in db.scalars(select(HrProfile)).all()}
+
+    def cname(c) -> str:
+        return (c.name_ar if locale == "ar" else (c.name_en or c.name_ar)) if c else ""
+
+    rows = []
+    for u in _staff(db, working_only=True):
+        row = employee_month(db, s, u, first, last, locale)[0]
+        p = prof.get(u.id)
+        row["company"] = cname(comps.get(p.company_id)) if p and p.company_id else ""
+        rows.append(row)
+    rows.sort(key=lambda r: (r["company"], r["name"]))
+    hold = next((c for c in comps.values() if c.is_holding), None)
+    company = cname(hold) or ("شركة مكتسبات العقارية" if locale == "ar" else "Muktasabat Real Estate")
+    data = build(rows, first, last, locale, company, _uname(user, locale), now=now_riyadh().replace(tzinfo=None))
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="Attendance-{first:%Y-%m}' + (f'_to_{last:%Y-%m}' if (first.year, first.month) != (last.year, last.month) else '') + '.xlsx"', "Cache-Control": "no-store"})
 
 
 @router.get("/attendance/{user_id}")

@@ -73,7 +73,7 @@ from api.routers import (
 )
 from api.bootstrap_roles import seed_default_roles
 from api.cms_seed import migrate_cms, migrate_cms_v2, migrate_cms_v3, migrate_cms_v4, migrate_cms_v5, migrate_cms_v6, seed_cms
-from api.routers import cms, files, owner_portal
+from api.routers import cms, exports, files, owner_portal
 
 
 # Configure JSON logging before anything else grabs a handler.
@@ -84,17 +84,28 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Create database tables on startup (same schema as api.models). For production, use managed migrations."""
+    # Fewer request workers (default 40) than database connections (30), so a request
+    # never waits on a connection that only another waiting worker could release.
+    import anyio.to_thread
+
+    anyio.to_thread.current_default_thread_limiter().total_tokens = 20
     import api.models  # noqa: F401 — register ORM mappers with Base.metadata
     import api.cms_models  # noqa: F401 — public-website CMS tables
     import api.workflow_models  # noqa: F401 — approval workflow policies & steps
     from api.models import User
 
     Base.metadata.create_all(bind=engine)
+    _s = get_settings()
+    if not _s.database_url.startswith("sqlite") and (_s.secret_key == "dev-secret-change-me" or len(_s.secret_key) < 32):
+        logger.critical("SECRET_KEY is the development default or shorter than 32 characters — set a long random SECRET_KEY")
     ensure_user_password_reset_columns(engine)
     ensure_user_email_verification_columns(engine)
     ensure_user_profile_columns(engine)
     ensure_support_ticket_columns(engine)
     ensure_building_assignee_column(engine)
+    from api.database import ensure_role_data_scope_column
+
+    ensure_role_data_scope_column(engine)
     ensure_building_location_columns(engine)
     ensure_building_extended_columns(engine)
     ensure_contract_extended_columns(engine)
@@ -115,6 +126,9 @@ async def lifespan(app: FastAPI):
     from api.database import ensure_hr_location_columns
 
     ensure_hr_location_columns(engine)
+    from api.bank_accounts import backfill as backfill_bank_accounts
+
+    backfill_bank_accounts(engine)
     from api.routers.hr_people import seed_companies
 
     from api.services.hr_contract_docs import seed_templates
@@ -249,6 +263,7 @@ app.include_router(people_overview.router, prefix=API_V1)
 app.include_router(previews.router, prefix=API_V1)
 app.include_router(forms.router, prefix=API_V1)
 app.include_router(notifications.router, prefix=API_V1)
+app.include_router(exports.router, prefix=API_V1)
 app.include_router(auth.router, prefix=API_V1)
 # Self-service profile / credentials / sessions + support tickets
 app.include_router(account.router, prefix=API_V1)
@@ -292,6 +307,9 @@ app.include_router(cms.public, prefix=API_V1)
 app.include_router(cms.admin, prefix=API_V1)
 # Owner portal — owner-scoped reporting + staff invite management
 app.include_router(owner_portal.router, prefix=API_V1)
+from api.routers import bulk as _bulk  # noqa: E402
+
+app.include_router(_bulk.router, prefix=API_V1)
 
 # Uploaded files: local volume first, then the private S3 bucket (api/routers/files.py).
 app.include_router(files.router)

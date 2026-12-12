@@ -4,6 +4,7 @@
 import { api } from "./api";
 import { sarText } from "@/lib/format";
 
+export type OwnerAccount = { id: number; bank_name?: string | null; label?: string | null; iban_last4: string; is_default: boolean; buildings: string[] };
 export type OwnerMe = { owner_id: number; name: string; email?: string | null; phone?: string | null; bank_name?: string | null; iban_last4?: string | null; buildings: number };
 
 export type Overview = {
@@ -35,7 +36,7 @@ export type OwnerContracts = {
 export type OwnerPayment = { id: number; due_date: string; paid_date?: string | null; building: string; unit: string; tenant?: string | null; amount: number; fees: number; net: number; status: "paid" | "overdue" | "upcoming" };
 
 export type Statement = {
-  owner: { name: string; bank_name?: string | null; iban_last4?: string | null };
+  owner: { name: string; bank_name?: string | null; iban_last4?: string | null; accounts?: OwnerAccount[] };
   period_start: string; period_end: string;
   income: { date: string; building: string; unit: string; tenant?: string | null; receipt?: string | null; gross: number; management_fee: number; agent_fee: number; ejar_fee: number; net: number }[];
   expenses: { date: string; category: string; description: string; building?: string | null; vendor?: string | null; amount: number; paid_by: string; deducted: boolean }[];

@@ -59,6 +59,9 @@ jobs:
           echo "CUR_API=$CUR_API" >> "$GITHUB_ENV"; echo "NEW_API=$((CUR_API + 1))" >> "$GITHUB_ENV"
           echo "CUR_WEB=$CUR_WEB" >> "$GITHUB_ENV"; echo "NEW_WEB=$((CUR_WEB + 1))" >> "$GITHUB_ENV"
           echo "prod $LAST_SHA → $GITHUB_SHA | api v$CUR_API→v$((CUR_API+1)) web v$CUR_WEB→v$((CUR_WEB+1))"
+          # Main address: mrc.sa once the proxy serves it, else muktasabat.com.
+          if $SSH "grep -q '^mrc.sa {' /etc/caddy/Caddyfile"; then SITE=https://mrc.sa; else SITE=https://muktasabat.com; fi
+          echo "SITE=$SITE" >> "$GITHUB_ENV"; echo "main address: $SITE"
 
       - name: Build images (linux/amd64, on the runner)
         run: |
@@ -106,7 +109,7 @@ jobs:
         # Persistent upload volume + settings the release needs. Backs up both
         # files, validates with `docker compose config`, restores on failure.
         run: |
-          $SSH 'bash -s' <<'REMOTE'
+          $SSH "SITE=$SITE bash -s" <<'REMOTE'
           set -euo pipefail
           cd /home/ubuntu/muktasabat
           ts=$(date +%Y%m%d%H%M%S)
@@ -116,8 +119,8 @@ jobs:
           setenv() { grep -qE "^$1=" .env || echo "$1=$2" >> .env; }
           setenv LOCAL_UPLOAD_DIR /app/uploads
           setenv STORAGE_FALLBACK_LOCAL 1
-          setenv API_PUBLIC_BASE_URL https://muktasabat.com
-          setenv S3_PUBLIC_BASE_URL https://muktasabat.com/uploads
+          setenv API_PUBLIC_BASE_URL "$SITE"
+          setenv S3_PUBLIC_BASE_URL "$SITE/uploads"
           setenv DISABLE_BOOTSTRAP_ADMIN 1
           grep -qE '^REVALIDATE_SECRET=' .env || echo "REVALIDATE_SECRET=$(openssl rand -hex 24)" >> .env
           if ! grep -q '/app/uploads' docker-compose.yml; then
@@ -208,17 +211,121 @@ jobs:
         run: |
           FAIL=0
           for p in /en/login /ar/login /en/dashboard /ar /en /ar/services /ar/projects /ar/contact /sitemap.xml /robots.txt; do
-            code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 30 "https://muktasabat.com$p" || echo 000)
+            code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 30 "$SITE$p" || echo 000)
             printf "%-16s %s\n" "$p" "$code"
             [ "$code" = 200 ] || FAIL=1
           done
-          if curl -sS --max-time 30 https://muktasabat.com/ar | grep -q 'mk-hero'; then echo "homepage: new site"; else echo "homepage: NOT the new site"; FAIL=1; fi
+          if curl -sS --max-time 30 "$SITE/ar" | grep -q 'mk-hero'; then echo "homepage: new site"; else echo "homepage: NOT the new site"; FAIL=1; fi
           if $SSH "docker logs muktasabat-api-1 --since 3m 2>&1 | grep -qiE 'Traceback|startup failed'"; then
             echo "API errors:"; $SSH "docker logs muktasabat-api-1 --since 3m 2>&1 | grep -v '\"level\": \"INFO\"' | tail -80"; FAIL=1
           fi
           RESTARTS=$($SSH "docker inspect muktasabat-api-1 --format '{{.RestartCount}}'")
           [ "$RESTARTS" = 0 ] || { echo "API container restarted $RESTARTS time(s)"; FAIL=1; }
           [ $FAIL = 0 ]
+
+      - name: Domain readiness (read-only)
+        continue-on-error: true
+        run: |
+          $SSH 'bash -s' <<'REMOTE'
+          echo "== Caddyfile (secrets redacted)"
+          sudo sed -E 's/((basicauth|basic_auth|hash|token|secret|password|key|api_key)[^ ]*)[[:space:]]+[^ {}]+/\1 ***REDACTED***/I' /etc/caddy/Caddyfile 2>/dev/null || echo "(none)"
+          ls /etc/caddy 2>/dev/null
+          echo "== web service environment keys"
+          cd /home/ubuntu/muktasabat && awk '/^  web:/{w=1} w&&/^  [a-z]/&&!/^  web:/{w=0} w' docker-compose.yml | sed -E 's/(:[[:space:]]*).*/\1…/' 
+          echo "== URL keys in .env (names only)"
+          grep -oE '^(WEB_BASE_URL|APP_PUBLIC_URL|API_PUBLIC_BASE_URL|S3_PUBLIC_BASE_URL|SITE_URL|CORS[A-Z_]*|ALLOWED[A-Z_]*)=' .env || true
+          grep -E '^(WEB_BASE_URL|APP_PUBLIC_URL|API_PUBLIC_BASE_URL|S3_PUBLIC_BASE_URL|SITE_URL)=' .env | sed -E 's#=(https?://[^/]+).*#=\1#'
+          echo "== DNS seen by the server"
+          for d in mrc.sa www.mrc.sa muktasabat.com www.muktasabat.com mro.com.sa www.mro.com.sa; do echo "$d → $(getent ahostsv4 $d | awk 'NR==1{print $1}')"; done
+          REMOTE
+
+      - name: Main address mrc.sa (muktasabat.com and mro.com.sa forward to it)
+        # Runs once mrc.sa points at this server: Caddy serves the site on mrc.sa
+        # (automatic HTTPS) and permanently forwards muktasabat.com, www.* and
+        # mro.com.sa (when its DNS points here) to https://mrc.sa, keeping the path.
+        # If mrc.sa doesn't answer within 2 minutes the old proxy config is restored.
+        # Then the app's own URLs (emails, links, SEO, uploads) move to mrc.sa.
+        continue-on-error: true
+        run: |
+          $SSH "HOST_IP=$HOST bash -s" <<'REMOTE'
+          set -u
+          F=/etc/caddy/Caddyfile
+          # Forget cached DNS answers so a domain that was just repointed is seen right away.
+          sudo resolvectl flush-caches 2>/dev/null || sudo systemd-resolve --flush-caches 2>/dev/null || true
+          here() { [ "$(getent ahostsv4 "$1" | awk 'NR==1{print $1}')" = "$HOST_IP" ]; }
+          if here mrc.sa; then
+            MAIN=mrc.sa; T=mrc.sa; aliases="muktasabat.com, www.muktasabat.com"; extra="www.mrc.sa"
+          else
+            # Until mrc.sa points here, keep muktasabat.com as the site and forward mro.com.sa to it.
+            echo "mrc.sa doesn't point to this server yet — main address stays muktasabat.com"
+            MAIN=""; T=muktasabat.com; aliases=""; extra=""
+          fi
+          for d in $extra; do if here "$d"; then aliases="${aliases:+$aliases, }$d"; else echo "DNS not pointing here yet: $d"; fi; done
+          # mro.com.sa was the old website: its old page links go to the matching new page, anything else to the home page.
+          legacy=""
+          for d in mro.com.sa www.mro.com.sa; do if here "$d"; then legacy="${legacy:+$legacy, }$d"; else echo "DNS not pointing here yet: $d"; fi; done
+          new=$(mktemp)
+          {
+            if [ "$MAIN" = mrc.sa ]; then
+              printf '# Managed by the deploy workflow: mrc.sa is the main address\nmrc.sa {\n    encode gzip\n    reverse_proxy 127.0.0.1:3000\n}\n'
+            else
+              printf '# Managed by the deploy workflow: muktasabat.com is the main address for now\nmuktasabat.com, www.muktasabat.com {\n    encode gzip\n    reverse_proxy 127.0.0.1:3000\n}\n'
+            fi
+            [ -n "$aliases" ] && printf '\n%s {\n    redir https://%s{uri} permanent\n}\n' "$aliases" "$T"
+            if [ -n "$legacy" ]; then
+              printf '\n%s {\n' "$legacy"
+              while read -r name re dest; do
+                printf '    @%s vars_regexp {http.request.uri} %s\n    handle @%s {\n        redir https://%s/ar/%s permanent\n    }\n' "$name" "$re" "$name" "$T" "$dest"
+              done <<'MAP'
+          contact (?i)(contact|call-?us) contact
+          about (?i)(about|who-?we|company) about
+          careers (?i)(job|career|vacanc|employ) careers
+          services (?i)(service) services
+          login (?i)(login|log-in|signin|sign-in|register|signup|account|password) login
+          listings (?i)(propert|listing|estate|search|featured|rent|sale|buy|unit) listings
+          news (?i)(news|blog|article) news
+          MAP
+              printf '    handle {\n        redir https://%s/ar permanent\n    }\n}\n' "$T"
+            fi
+          } > "$new"
+          [ -z "$MAIN$aliases$legacy" ] && { echo "Nothing to forward yet."; exit 0; }
+          CHECK_HOST=${MAIN:-muktasabat.com}
+          if sudo cmp -s "$new" "$F"; then
+            echo "Proxy already up to date"
+          else
+            if ! sudo caddy validate --config "$new" --adapter caddyfile >/dev/null 2>&1; then echo "new proxy config invalid — not applied"; exit 0; fi
+            sudo cp "$F" "$F.bak-primary"
+            sudo cp "$new" "$F" && sudo systemctl reload caddy
+            ok=0; code=000
+            for i in $(seq 1 24); do
+              code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --resolve $CHECK_HOST:443:127.0.0.1 https://$CHECK_HOST/ar || echo 000)
+              [ "$code" = 200 ] && { ok=1; break; }; sleep 5
+            done
+            if [ "$ok" != 1 ]; then
+              echo "$CHECK_HOST didn't come up (last HTTP $code) — restoring the previous proxy config"
+              sudo cp "$F.bak-primary" "$F"; sudo systemctl reload caddy; exit 0
+            fi
+            echo "$CHECK_HOST is live over HTTPS; forwarding to it: ${aliases:-}${legacy:+ $legacy (old site links → new pages)}"
+          fi
+          [ "$MAIN" = mrc.sa ] || exit 0
+          cd /home/ubuntu/muktasabat
+          cp .env .env.bak-primary; cp docker-compose.yml docker-compose.yml.bak-primary
+          for k in WEB_BASE_URL APP_PUBLIC_URL API_PUBLIC_BASE_URL; do
+            if grep -q "^$k=" .env; then sed -i -E "s#^$k=.*#$k=https://mrc.sa#" .env; else echo "$k=https://mrc.sa" >> .env; fi
+          done
+          if grep -q '^S3_PUBLIC_BASE_URL=' .env; then sed -i -E 's#^S3_PUBLIC_BASE_URL=.*#S3_PUBLIC_BASE_URL=https://mrc.sa/uploads#' .env; else echo 'S3_PUBLIC_BASE_URL=https://mrc.sa/uploads' >> .env; fi
+          sed -i -E 's#^(      APP_PUBLIC_URL: ).*#\1https://mrc.sa#' docker-compose.yml
+          grep -q 'SITE_URL:' docker-compose.yml || sed -i '0,/^      NODE_ENV: production$/s//      NODE_ENV: production\n      SITE_URL: https:\/\/mrc.sa/' docker-compose.yml
+          if docker compose config -q; then
+            if cmp -s .env .env.bak-primary && cmp -s docker-compose.yml docker-compose.yml.bak-primary; then echo "app settings already use https://mrc.sa"
+            else docker compose up -d && echo "app settings now use https://mrc.sa"; fi
+          else
+            cp .env.bak-primary .env; cp docker-compose.yml.bak-primary docker-compose.yml; echo "compose invalid — settings restored"
+          fi
+          REMOTE
+          for u in https://mrc.sa/ar https://muktasabat.com/ar https://www.muktasabat.com/ar/login https://mro.com.sa/; do
+            echo "$u → $(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 15 "$u" 2>/dev/null || echo 'no answer')"
+          done
 
       - name: Roll back on failure
         if: failure() && env.NEW_API != ''
@@ -233,7 +340,7 @@ jobs:
       - name: Refresh site cache now
         run: |
           SECRET=$($SSH "grep -E '^REVALIDATE_SECRET=' $RUNTIME/.env | cut -d= -f2-")
-          curl -sS -X POST -H "x-revalidate-secret: $SECRET" https://muktasabat.com/api/site/revalidate || true
+          curl -sS -X POST -H "x-revalidate-secret: $SECRET" "$SITE/api/site/revalidate" || true
           echo
 
       - name: Warm the website cache
@@ -242,7 +349,7 @@ jobs:
         run: |
           sleep 310
           for p in /ar /en /ar/about /en/about /ar/services /en/services /ar/projects /en/projects /ar/contact /en/contact /sitemap.xml; do
-            curl -sS -o /dev/null --max-time 30 "https://muktasabat.com$p" || true
+            curl -sS -o /dev/null --max-time 30 "$SITE$p" || true
           done
           sleep 5
-          curl -sS --max-time 30 https://muktasabat.com/ar | grep -q 'mk-service' && echo "CMS content live" || echo "::warning::Homepage has no services yet — check the API logs."
+          curl -sS --max-time 30 "$SITE/ar" | grep -q 'mk-service' && echo "CMS content live" || echo "::warning::Homepage has no services yet — check the API logs."

@@ -50,11 +50,12 @@ def _active(c: Contract, on: date) -> bool:
 
 
 def _annual(c: Contract) -> float:
-    """Annual rent: the contract's own figure, else its total spread over a year."""
-    if c.rent_amount:
-        return float(c.rent_amount)
-    days = max((c.end_date - c.start_date).days + 1, 1)
-    return float(c.total_rent_amount or 0) * 365 / days
+    """Annual rent. ``rent_amount`` is the monthly rent (payments are rent × cycle months),
+    so use the contract total spread over a year, else 12 × the monthly rent."""
+    if c.total_rent_amount:
+        days = max((c.end_date - c.start_date).days + 1, 1)
+        return float(c.total_rent_amount) * 365 / days
+    return float(c.rent_amount or 0) * 12
 
 
 def _pay_state(p: Payment, today: date) -> str:

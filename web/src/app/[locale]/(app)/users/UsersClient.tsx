@@ -1,13 +1,16 @@
 "use client";
 
+import type { SecuritySettings } from "@/lib/actions";
+import { SignupSecurity } from "./SignupSecurity";
 import { useTranslations } from "next-intl";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 
 import {
   changeUserRole,
   deleteUser,
   toggleUserActive,
   updateRolePermissions,
+  updateRoleScope,
   type RolePermissions,
 } from "@/lib/actions";
 import {
@@ -41,6 +44,7 @@ import { loadRecommendedRoles, type PermMatrix, type RecommendedRole } from "@/l
 import { RoleRecommendation } from "./RoleRecommendation";
 import { UserPermissionsModal } from "./UserPermissionsModal";
 import { WorkflowsAdmin } from "./WorkflowsAdmin";
+import { useQuery } from "@/lib/use-query";
 
 export type AdminUserRow = {
   id: number;
@@ -50,6 +54,8 @@ export type AdminUserRow = {
   is_active_user: boolean;
   created_at: string;
   is_super_admin?: boolean;
+  email_verified?: boolean;
+  last_login_at?: string | null;
 };
 
 const MODULE_ICON: Record<ModuleId, string> = {
@@ -80,6 +86,7 @@ export function UsersClient({
   meId,
   meUsername,
   meIsSuper,
+  security,
   locale,
 }: {
   users: AdminUserRow[];
@@ -87,6 +94,7 @@ export function UsersClient({
   meId: number;
   meUsername: string;
   meIsSuper: boolean;
+  security: SecuritySettings;
   locale: string;
 }) {
   const t = useTranslations("usersPage");
@@ -166,10 +174,15 @@ export function UsersClient({
     const q = search.toLowerCase();
     return (
       u.username.toLowerCase().includes(q) ||
-      u.email.toLowerCase().includes(q) ||
+      (u.email ?? "").toLowerCase().includes(q) ||
       u.role.toLowerCase().includes(q)
     );
   });
+
+  // Deep link from Approvals / the sign-up email: /users?q=<username> or ?q=pending
+  const qs = useQuery();
+  useEffect(() => { if (qs.q) setSearch(qs.q); }, [qs.q]);
+  const pendingCount = users.filter((u) => u.role === "pending" && u.is_active_user).length;
 
   const filtersActive = search.trim() !== "";
   const clearFilters = () => setSearch("");
@@ -259,52 +272,57 @@ export function UsersClient({
     inactive: users.filter((u) => !u.is_active_user).length,
   };
 
+  // Save role permissions. Never call this from inside a state updater: React may
+  // replay updaters while the page refreshes, which caused an endless save loop
+  // (2026-11-18). Rapid toggles are coalesced into one save per role.
+  const pendingRoles = useRef<Map<string, Role>>(new Map());
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flushing = useRef(false);
+  const flushRoles = async () => {
+    if (flushing.current) return;
+    flushing.current = true;
+    try {
+      while (pendingRoles.current.size > 0) {
+        const batch = Array.from(pendingRoles.current.values());
+        pendingRoles.current.clear();
+        for (const r of batch) {
+          const res = await updateRolePermissions(r.code, r.permissions as RolePermissions);
+          if (!res.ok) setError(res.error);
+        }
+      }
+    } finally {
+      flushing.current = false;
+      setSavingRole(false);
+    }
+  };
   const persistRole = (next: Role) => {
     if (next.system) return;
+    pendingRoles.current.set(next.code, next);
     setSavingRole(true);
     setError(null);
-    start(async () => {
-      const res = await updateRolePermissions(next.code, next.permissions as RolePermissions);
-      setSavingRole(false);
-      if (!res.ok) setError(res.error);
-    });
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => { void flushRoles(); }, 400);
+  };
+  const applyRole = (next: Role) => {
+    setRolesState((prev) => prev.map((r) => (r.code === next.code ? next : r)));
+    persistRole(next);
   };
 
   const togglePerm = (code: string, mod: ModuleId, action: PermissionAction) => {
-    setRolesState((prev) =>
-      prev.map((r) => {
-        if (r.code !== code) return r;
-        if (r.system) return r;
-        const cur = (r.permissions[mod] && r.permissions[mod]![action]) || 0;
-        const next: Role = {
-          ...r,
-          permissions: {
-            ...r.permissions,
-            [mod]: { ...(r.permissions[mod] ?? {}), [action]: cur ? 0 : 1 },
-          },
-        };
-        persistRole(next);
-        return next;
-      }),
-    );
+    const r = rolesState.find((x) => x.code === code);
+    if (!r || r.system) return;
+    const cur = (r.permissions[mod] && r.permissions[mod]![action]) || 0;
+    applyRole({
+      ...r,
+      permissions: { ...r.permissions, [mod]: { ...(r.permissions[mod] ?? {}), [action]: cur ? 0 : 1 } },
+    });
   };
 
   const toggleAllForModule = (code: string, mod: ModuleId, allOn: boolean) => {
-    setRolesState((prev) =>
-      prev.map((r) => {
-        if (r.code !== code) return r;
-        if (r.system) return r;
-        const filled = Object.fromEntries(
-          PERMISSION_ACTIONS.map((a) => [a, allOn ? 0 : 1]),
-        ) as Record<PermissionAction, 0 | 1>;
-        const next: Role = {
-          ...r,
-          permissions: { ...r.permissions, [mod]: filled },
-        };
-        persistRole(next);
-        return next;
-      }),
-    );
+    const r = rolesState.find((x) => x.code === code);
+    if (!r || r.system) return;
+    const filled = Object.fromEntries(PERMISSION_ACTIONS.map((a) => [a, allOn ? 0 : 1])) as Record<PermissionAction, 0 | 1>;
+    applyRole({ ...r, permissions: { ...r.permissions, [mod]: filled } });
   };
 
   const selectedRole = rolesState.find((r) => r.code === selectedRoleCode) ?? rolesState[0];
@@ -389,7 +407,7 @@ export function UsersClient({
                 {superCandidates.map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.username}
-                    {u.id === meId ? ` (${t("you")})` : ""} — {u.email}
+                    {u.id === meId ? ` (${t("you")})` : ""} — {u.email.endsWith(".invalid") ? "—" : u.email}
                   </option>
                 ))}
               </select>
@@ -453,6 +471,23 @@ export function UsersClient({
               variant={counts.inactive > 0 ? "warning" : undefined}
             />
           </div>
+
+          {pendingCount > 0 && (
+            <div className="us-pending" role="status">
+              <span className="ms" aria-hidden>person_alert</span>
+              <div>
+                <b>{locale === "ar" ? `${pendingCount} حساب جديد بانتظار تحديد الصلاحية` : `${pendingCount} new account${pendingCount > 1 ? "s" : ""} waiting for a role`}</b>
+                <span>{locale === "ar" ? "لا يرى هؤلاء أي بيانات حتى تختار لهم دورًا من عمود الدور." : "They can't see any data until you pick a role for them in the Role column."}</span>
+              </div>
+              <button className="btn btn-secondary btn-sm" onClick={() => setSearch("pending")}>{locale === "ar" ? "عرضهم" : "Show them"}</button>
+            </div>
+          )}
+
+          <SignupSecurity
+            initial={security}
+            unverified={users.filter((u) => u.role === "pending" && !u.last_login_at && Date.now() - new Date(u.created_at).getTime() > 3600_000).length}
+            locale={locale}
+          />
 
           <FilterBar
             trailing={
@@ -565,7 +600,7 @@ export function UsersClient({
                                   </span>
                                 )}
                               </strong>
-                              <small dir="ltr">{u.email}</small>
+                              <small dir="ltr">{u.email.endsWith(".invalid") ? (locale === "ar" ? "بدون بريد — أضفه لدعوته" : "No email yet — add one to invite") : u.email}</small>
                             </span>
                           </div>
                         </td>
@@ -786,6 +821,33 @@ export function UsersClient({
               </div>
             </div>
 
+            {!["admin", "owner", "tenant", "pending"].includes(selectedRole.code) && (
+              <div className={`card rs-scope ${selectedRole.data_scope === "assigned" ? "is-on" : ""}`}>
+                <span className="ms" aria-hidden>{selectedRole.data_scope === "assigned" ? "domain" : "public"}</span>
+                <div>
+                  <b>{locale === "ar" ? "نطاق البيانات" : "Data scope"}</b>
+                  <p className="text-sec">
+                    {selectedRole.data_scope === "assigned"
+                      ? (locale === "ar" ? "يرى المستخدمون بهذا الدور العقارات المسندة إليهم فقط (الموظف المسؤول في بيانات العقار) وكل ما يرتبط بها: الوحدات والعقود والمستأجرين والملاك والدفعات والمصروفات والصيانة والتجديد." : "Users with this role see only the properties assigned to them (the property's responsible employee) and everything linked: units, leases, tenants, owners, payments, expenses, maintenance and renewals.")
+                      : (locale === "ar" ? "يرى المستخدمون بهذا الدور كل السجلات التي تسمح بها صلاحياتهم." : "Users with this role see every record their permissions allow.")}
+                  </p>
+                </div>
+                <div className="rs-seg" role="radiogroup" aria-label={locale === "ar" ? "نطاق البيانات" : "Data scope"}>
+                  {(["assigned", "all"] as const).map((v) => (
+                    <button key={v} type="button" role="radio" aria-checked={(selectedRole.data_scope ?? "all") === v}
+                      className={(selectedRole.data_scope ?? "all") === v ? "is-on" : ""}
+                      onClick={() => {
+                        if ((selectedRole.data_scope ?? "all") === v) return;
+                        setRolesState((prev) => prev.map((r) => (r.code === selectedRole.code ? { ...r, data_scope: v } : r)));
+                        start(async () => { const res = await updateRoleScope(selectedRole.code, v); if (!res.ok) setError(res.error); });
+                      }}>
+                      {v === "assigned" ? (locale === "ar" ? "العقارات المسندة فقط" : "Assigned properties only") : (locale === "ar" ? "كل السجلات" : "All records")}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {!selectedRole.system && recommended?.[selectedRole.code] && (
               <RoleRecommendation
                 locale={locale}
@@ -795,9 +857,7 @@ export function UsersClient({
                 actionLabel={(a) => tPerms(a)}
                 busy={savingRole}
                 onApply={(perms) => {
-                  const next: Role = { ...selectedRole, permissions: perms as Role["permissions"] };
-                  setRolesState((prev) => prev.map((r) => (r.code === next.code ? next : r)));
-                  persistRole(next);
+                  applyRole({ ...selectedRole, permissions: perms as Role["permissions"] });
                 }}
               />
             )}

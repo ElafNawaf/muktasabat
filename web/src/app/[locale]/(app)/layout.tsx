@@ -24,6 +24,8 @@ export default async function AppLayout({
   // Property owners have their own scoped portal; staff screens are not for them.
   if (user.role === "owner") redirect(`/${locale}/owner`);
   if (user.role === "tenant") redirect(`/${locale}/tenant`);
+  // Self-registered, no role yet: nothing to see until an administrator assigns one.
+  if (user.role === "pending") redirect(`/${locale}/pending`);
   // /auth/me carries the effective matrix (role + per-user overrides);
   // fall back to the role's matrix for older API builds.
   const myPermissions = user.permissions
@@ -40,7 +42,18 @@ export default async function AppLayout({
           avatar_url: user.avatar_url,
           is_super_admin: !!user.is_super_admin,
         }}
-      >{children}<PresenceTracker /></AppShell>
+      >
+        {process.env.DEMO_MODE === "1" && (
+          <div className="demo-banner" role="note">
+            <span className="ms ms-sm" aria-hidden>science</span>
+            {locale === "ar"
+              ? "نسخة تجريبية: البيانات وهمية للعرض، ولا تُرسل منها أي رسائل. النظام الفعلي على muktasabat.com"
+              : "Demo copy: dummy data for showing features; no emails are sent. The live system is muktasabat.com"}
+          </div>
+        )}
+        {children}
+        <PresenceTracker />
+      </AppShell>
     </PermissionsProvider>
   );
 }

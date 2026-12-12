@@ -191,6 +191,7 @@ class OwnerHeader(BaseModel):
     name: str
     iban: str | None = None
     bank_name: str | None = None
+    accounts: list[dict] = []
 
 
 class StatementRentRow(BaseModel):

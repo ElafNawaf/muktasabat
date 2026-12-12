@@ -87,6 +87,11 @@ def _reason(e: Exception) -> str:
     return "send_failed"
 
 
+def _undeliverable(addr: str) -> bool:
+    """Reserved domains (RFC 2606 / 6761) used for placeholders and demo data."""
+    return addr.endswith((".invalid", "@example.com", "@example.org", "@example.net", ".example"))
+
+
 def send_email(msg: EmailMessage) -> bool:
     """Best-effort send. SES errors are logged, never raised — auth flows stay
     user-facing-friendly even if email infrastructure has a hiccup."""
@@ -94,7 +99,10 @@ def send_email(msg: EmailMessage) -> bool:
     # Mailboxes are case-insensitive in practice, but SES's sandbox recipient
     # check is not: "Elaf.x@gmail.com" fails when "elaf.x@gmail.com" is verified.
     msg.to = (msg.to or "").strip().lower()
-    msg.cc = [c for c in dict.fromkeys((c or "").strip().lower() for c in (msg.cc or [])) if c and c != msg.to] or None
+    msg.cc = [c for c in dict.fromkeys((c or "").strip().lower() for c in (msg.cc or [])) if c and c != msg.to and not _undeliverable(c)] or None
+    if _undeliverable(msg.to):  # staff imported without an email, or demo data: nothing to send
+        logger.info("[email:skipped] no real address for this recipient (subject=%r)", msg.subject)
+        return False
     if not settings.ses_region or not settings.ses_from_email:
         logger.info(
             "[email:console] to=%s cc=%s subject=%r\n%s",
@@ -199,7 +207,7 @@ def _frame(content_rows: str, *, preheader: str = "") -> str:
         # Footer
         f"<tr><td style='background:#FAF7F1;border-top:1px solid #E3DDD2;padding:18px 28px;font-family:{font};font-size:12.5px;color:#5D636B;text-align:center;line-height:1.8'>"
         "<div dir='rtl'><strong style='color:#7B1A1A'>شركة مكتسبات العقارية</strong> · Muktasabat Real Estate</div>"
-        f"<div dir='ltr'><a href='{base}' style='color:#7B1A1A;text-decoration:none'>muktasabat.com</a> &nbsp;|&nbsp; 920007039</div>"
+        f"<div dir='ltr'><a href='{base}' style='color:#7B1A1A;text-decoration:none'>{base.split('//')[-1].rstrip('/') or 'mrc.sa'}</a> &nbsp;|&nbsp; 920007039</div>"
         "<div dir='rtl'>رسالة آلية، يرجى عدم الرد عليها.</div>"
         "<div dir='ltr'>This is an automated message, please do not reply.</div>"
         "</td></tr></table></td></tr></table></body></html>"
@@ -402,6 +410,22 @@ def send_password_changed_notice(to: str, username: str, locale: str | None = No
         en=f"<p>The password for <strong>{u}</strong> was changed and all other devices were signed out.</p>"
         + _MUTED.format("If this wasn't you, use “Forgot password” right away and contact support on 920007039."),
         preheader="Password changed · تم تغيير كلمة المرور",
+    )
+
+
+def send_account_awaiting_role(to: str, username: str, email: str, url: str) -> bool:
+    """To administrators: a self-registered account is waiting for a role."""
+    u, e = _esc(username), _esc(email)
+    return _notice(
+        to,
+        subject_ar="حساب جديد بانتظار تحديد الصلاحية",
+        subject_en="New account waiting for a role",
+        ar=f"<p>سجّل <strong dir='ltr'>{u}</strong> (<span dir='ltr'>{e}</span>) حسابًا جديدًا وأكّد بريده. لا يستطيع الوصول إلى أي بيانات حتى تحدد له دورًا.</p>"
+        + _MUTED.format("إن لم تتعرّف على هذا الشخص، علّق الحساب أو احذفه."),
+        en=f"<p><strong>{u}</strong> ({e}) signed up and confirmed their email. They can't see any data until you give them a role.</p>"
+        + _MUTED.format("If you don't recognise this person, suspend or delete the account."),
+        button=(url, "تحديد الصلاحية", "Assign a role"),
+        preheader="New sign-up · حساب جديد",
     )
 
 

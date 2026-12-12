@@ -38,7 +38,7 @@ ENTITIES: dict[str, dict[str, Any]] = {
     "building": {"model": Building, "module": "properties", "ar": "العقارات", "en": "Buildings", "icon": "apartment"},
     "unit": {"model": Unit, "module": "properties", "ar": "الوحدات", "en": "Units", "icon": "meeting_room"},
     "contract": {"model": Contract, "module": "contracts", "ar": "عقود الإيجار", "en": "Leases", "icon": "contract"},
-    "agent": {"model": Agent, "module": "agents", "ar": "الوسطاء", "en": "Agents", "icon": "support_agent"},
+    "agent": {"model": Agent, "module": "agents", "ar": "الوكلاء", "en": "Agents", "icon": "support_agent"},
 }
 TYPES = ("text", "textarea", "number", "date", "select", "multiselect", "checkbox", "phone", "email", "url")
 # A field may only change between these families, so saved values stay meaningful.
@@ -51,9 +51,9 @@ HIDDEN_COLS = {"id", "created_at", "updated_at"}
 LABELS = {
     "name": ("الاسم", "Name"), "name_ar": ("الاسم بالعربية", "Name (Arabic)"), "name_en": ("الاسم بالإنجليزية", "Name (English)"),
     "phone": ("الجوال", "Mobile"), "email": ("البريد", "Email"), "national_id": ("رقم الهوية", "ID number"),
-    "nationality": ("الجنسية", "Nationality"), "date_of_birth": ("تاريخ الميلاد", "Date of birth"), "iban": ("الآيبان", "IBAN"),
+    "nationality": ("الجنسية", "Nationality"), "date_of_birth": ("تاريخ الميلاد", "Date of birth"), "iban": ("الآيبان الافتراضي", "Default IBAN"),
     "bank_name": ("البنك", "Bank"), "notes": ("ملاحظات", "Notes"), "owner_id": ("المالك (ربط)", "Owner (link)"),
-    "agent_id": ("الوسيط (ربط)", "Agent (link)"), "tenant_id": ("المستأجر (ربط)", "Tenant (link)"),
+    "agent_id": ("الوكيل (ربط)", "Agent (link)"), "tenant_id": ("المستأجر (ربط)", "Tenant (link)"),
     "building_id": ("العقار (ربط)", "Building (link)"), "unit_id": ("الوحدة (ربط)", "Unit (link)"),
     "management_contract_id": ("عقد الإدارة (ربط)", "Management contract (link)"), "assignee_id": ("الموظف المسؤول (ربط)", "Assignee (link)"),
     "contract_number": ("رقم العقد", "Contract number"), "ejar_contract_number": ("رقم عقد إيجار", "Ejar contract number"),
@@ -102,11 +102,14 @@ def _system_fields(entity: str) -> list[dict]:
         ar, en = LABELS.get(c.name, (c.name.replace("_", " "), c.name.replace("_", " ").capitalize()))
         kind = "relation" if c.foreign_keys else "core"
         out.append({"key": c.name, "label_ar": ar, "label_en": en, "kind": kind, "required": not c.nullable and c.default is None})
+    if entity in ("owner", "agent"):
+        out.append({"key": "bank_accounts", "label_ar": "الحسابات البنكية — عدة آيبانات، كل آيبان مربوط بعقاراته",
+                    "label_en": "Bank accounts — several IBANs, each linked to its properties", "kind": "relation", "required": False})
     return out
 
 
 def _system_keys(entity: str) -> set[str]:
-    return {c.name for c in ENTITIES[entity]["model"].__table__.columns}
+    return {c.name for c in ENTITIES[entity]["model"].__table__.columns} | {"bank_accounts"}
 
 
 class OptionIn(BaseModel):

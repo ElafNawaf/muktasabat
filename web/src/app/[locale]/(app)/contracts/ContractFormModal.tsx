@@ -933,6 +933,7 @@ export function ContractFormModal({
           />
         </CollapsibleSection>
 
+        {cf.node}
         <CollapsibleSection title={t("notes")} icon="notes" defaultOpen={false}>
           <textarea
             className="textarea"
@@ -941,7 +942,6 @@ export function ContractFormModal({
             onChange={(e) => set("notes", e.target.value)}
           />
         </CollapsibleSection>
-        {cf.node}
       </form>
     </Modal>
   );

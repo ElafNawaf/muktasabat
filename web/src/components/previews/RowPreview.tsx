@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { CustomFieldsCard } from "@/components/forms/CustomFields";
+import { CustomFieldItems } from "@/components/forms/CustomFields";
 import { Modal } from "@/components/Modal";
 import { sarText } from "@/lib/format";
 import { contractPreview, paymentPreview } from "@/lib/preview-actions";
@@ -81,6 +81,7 @@ export function RowPreview({ target, locale, onClose }: { target: PreviewTarget;
       footer={
         <>
           {back && <button className="btn btn-secondary" onClick={back}><span className="ms ms-sm flip-rtl">arrow_back</span>{t("رجوع", "Back")}</button>}
+          {head && <Link className="btn btn-secondary" href={`/${locale}/contracts/${head.id}`}><span className="ms ms-sm">open_in_new</span>{t("صفحة العقد", "Open lease page")}</Link>}
           <button className="btn btn-primary" onClick={onClose}>{t("إغلاق", "Close")}</button>
         </>
       }>
@@ -99,7 +100,7 @@ type H = {
 
 function Parties({ c, t, locale }: { c: Head } & Pick<H, "t" | "locale">) {
   const rows: [string, string, Party, string][] = [
-    ["person", t("المستأجر", "Tenant"), c.tenant, "tenants"], ["real_estate_agent", t("المالك", "Owner"), c.owner, "owners"], ["handshake", t("الوسيط", "Agent"), c.agent, "agents"],
+    ["person", t("المستأجر", "Tenant"), c.tenant, "tenants"], ["real_estate_agent", t("المالك", "Owner"), c.owner, "owners"], ["handshake", t("الوكيل", "Agent"), c.agent, "agents"],
   ];
   return (
     <div className="pv-parties">
@@ -137,7 +138,7 @@ function PaymentBody({ d, t, fmt, money, lb, go, locale }: { d: PaymentP } & H) 
   const parts: [string, string, number, string][] = [
     ["owner_share", t("حصة المالك", "Owner share"), Number(sp.owner_share || 0), "ok"],
     ["management_fee", t("أتعاب الإدارة", "Management fee"), Number(sp.management_fee || 0), "a"],
-    ["agent_fee", t("عمولة الوسيط", "Agent fee"), Number(sp.agent_fee || 0), "info"],
+    ["agent_fee", t("عمولة الوكيل", "Agent fee"), Number(sp.agent_fee || 0), "info"],
     ["ejar_fee", t("رسوم إيجار", "Ejar fee"), Number(sp.ejar_fee || 0), "soon"],
   ];
   const po = PAYOUT[d.payout.state];
@@ -250,10 +251,11 @@ function ContractBody({ d, t, fmt, money, lb, go, locale }: { d: ContractP } & H
           {a.vat > 0 && <div><dt>{t(`الضريبة ${a.vat_rate}%`, `VAT ${a.vat_rate}%`)}</dt><dd>{money(a.vat)}</dd></div>}
           <div className="is-total"><dt>{t("إجمالي العقد", "Contract total")}</dt><dd>{money(a.total)}</dd></div>
           <div><dt>{t("أتعاب الإدارة", "Management fee")}</dt><dd>{a.management_pct}%</dd></div>
-          <div><dt>{t("عمولة الوسيط", "Agent fee")}</dt><dd>{a.agent_pct}%</dd></div>
+          <div><dt>{t("عمولة الوكيل", "Agent fee")}</dt><dd>{a.agent_pct}%</dd></div>
           {a.ejar_fee > 0 && <div><dt>{t("رسوم إيجار", "Ejar fee")}</dt><dd>{money(a.ejar_fee)}</dd></div>}
           <div><dt>{t("الكهرباء", "Electricity")}</dt><dd>{a.electricity_on_tenant ? t("على المستأجر", "Tenant pays") : t("على المالك", "Owner pays")}{d.meters.electricity ? ` · ${d.meters.electricity}` : ""}</dd></div>
           <div><dt>{t("المياه", "Water")}</dt><dd>{a.water_on_tenant ? t("على المستأجر", "Tenant pays") : t("على المالك", "Owner pays")}{d.meters.water ? ` · ${d.meters.water}` : ""}</dd></div>
+          <CustomFieldItems entity="contract" id={d.id} locale={locale} />
         </dl>
       </section>
 
@@ -279,7 +281,6 @@ function ContractBody({ d, t, fmt, money, lb, go, locale }: { d: ContractP } & H
           )}
         </div>
       )}
-      <CustomFieldsCard entity="contract" id={d.id} locale={locale} className="pv-card" />
       {d.notes && <p className="pv-notes">{d.notes}</p>}
     </div>
   );

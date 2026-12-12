@@ -20,9 +20,11 @@ Parameters:
   LightsailCidr: { Type: String, Default: 172.26.0.0/16, Description: "Peered Lightsail VPC (data copy)" }
   AlarmEmail: { Type: String, Default: "", NoEcho: true }
   BackgroundJobs: { Type: String, Default: "1", AllowedValues: ["0", "1"], Description: "0 while testing next to the live site" }
+  DemoMode: { Type: String, Default: "0", AllowedValues: ["0", "1"], Description: "1 = demo site on TestHost: no outbound email, links and uploads on TestHost" }
 
 Conditions:
   HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
+  IsDemo: !Equals [!Ref DemoMode, "1"]
 
 Resources:
   # ── Network security ──────────────────────────────────────────────
@@ -221,12 +223,12 @@ Resources:
             - { Name: DB_HOST, Value: !GetAtt Db.Endpoint.Address }
             - { Name: S3_BUCKET, Value: !Ref UploadsBucket }
             - { Name: S3_REGION, Value: !Ref AWS::Region }
-            - { Name: S3_PUBLIC_BASE_URL, Value: !Sub "https://${DomainName}/uploads" }
-            - { Name: SES_REGION, Value: !Ref AWS::Region }
+            - { Name: S3_PUBLIC_BASE_URL, Value: !If [IsDemo, !Sub "https://${TestHost}/uploads", !Sub "https://${DomainName}/uploads"] }
+            - { Name: SES_REGION, Value: !If [IsDemo, "", !Ref AWS::Region] }
             - { Name: TRANSLATE_REGION, Value: !Ref AWS::Region }
-            - { Name: WEB_BASE_URL, Value: !Sub "https://${DomainName}" }
-            - { Name: APP_PUBLIC_URL, Value: !Sub "https://${DomainName}" }
-            - { Name: API_PUBLIC_BASE_URL, Value: !Sub "https://${DomainName}" }
+            - { Name: WEB_BASE_URL, Value: !If [IsDemo, !Sub "https://${TestHost}", !Sub "https://${DomainName}"] }
+            - { Name: APP_PUBLIC_URL, Value: !If [IsDemo, !Sub "https://${TestHost}", !Sub "https://${DomainName}"] }
+            - { Name: API_PUBLIC_BASE_URL, Value: !If [IsDemo, !Sub "https://${TestHost}", !Sub "https://${DomainName}"] }
             - { Name: DISABLE_BOOTSTRAP_ADMIN, Value: "1" }
             - { Name: STORAGE_FALLBACK_LOCAL, Value: "0" }
             - { Name: BACKGROUND_JOBS, Value: !Ref BackgroundJobs }
@@ -255,7 +257,7 @@ Resources:
           DependsOn: [{ ContainerName: api, Condition: HEALTHY }]
           Environment:
             - { Name: API_URL, Value: "http://127.0.0.1:8000" }
-            - { Name: APP_PUBLIC_URL, Value: !Sub "https://${DomainName}" }
+            - { Name: DEMO_MODE, Value: !Ref DemoMode }
             - { Name: NODE_ENV, Value: production }
             - { Name: HOSTNAME, Value: 0.0.0.0 }
           Secrets:

@@ -13,6 +13,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     Float,
+    Index,
     ForeignKey,
     Integer,
     String,
@@ -133,6 +134,10 @@ class Agent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     owners: Mapped[list["Owner"]] = relationship(back_populates="agent")
+    bank_accounts: Mapped[list["BankAccount"]] = relationship(
+        back_populates="agent", cascade="all, delete-orphan",
+        order_by="(BankAccount.is_default.desc(), BankAccount.id)",
+    )
 
 
 class Owner(Base):
@@ -194,6 +199,50 @@ class Owner(Base):
         back_populates="owner", uselist=False
     )
     expenses: Mapped[list["Expense"]] = relationship(back_populates="owner")
+    bank_accounts: Mapped[list["BankAccount"]] = relationship(
+        back_populates="owner", cascade="all, delete-orphan",
+        order_by="(BankAccount.is_default.desc(), BankAccount.id)",
+    )
+
+
+class BankAccount(Base):
+    """A bank account (IBAN) of an owner or an agent. Each can be linked to the buildings whose
+    rent is collected into / transferred to it; an unlinked building uses the default account."""
+
+    __tablename__ = "bank_accounts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    owner_id: Mapped[Optional[int]] = mapped_column(ForeignKey("owners.id", ondelete="CASCADE"), index=True, nullable=True)
+    agent_id: Mapped[Optional[int]] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), index=True, nullable=True)
+    bank_name: Mapped[Optional[str]] = mapped_column(String(100))
+    iban: Mapped[str] = mapped_column(String(34), nullable=False)
+    account_holder: Mapped[Optional[str]] = mapped_column(String(150))
+    label: Mapped[Optional[str]] = mapped_column(String(100))
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    owner: Mapped[Optional["Owner"]] = relationship(back_populates="bank_accounts")
+    agent: Mapped[Optional["Agent"]] = relationship(back_populates="bank_accounts")
+    buildings: Mapped[list["Building"]] = relationship(secondary="bank_account_links", viewonly=True, order_by="Building.name")
+
+    @property
+    def building_ids(self) -> list[int]:
+        return [b.id for b in self.buildings]
+
+    @property
+    def building_names(self) -> list[dict]:
+        return [{"id": b.id, "name": b.name, "name_ar": b.name_ar, "name_en": b.name_en} for b in self.buildings]
+
+
+class BankAccountLink(Base):
+    """Building whose rent goes to a bank account (one row per building per account)."""
+
+    __tablename__ = "bank_account_links"
+    __table_args__ = (UniqueConstraint("bank_account_id", "building_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    bank_account_id: Mapped[int] = mapped_column(ForeignKey("bank_accounts.id", ondelete="CASCADE"), index=True, nullable=False)
+    building_id: Mapped[int] = mapped_column(ForeignKey("buildings.id", ondelete="CASCADE"), index=True, nullable=False)
 
 
 class Building(Base):
@@ -453,11 +502,11 @@ class Contract(Base):
     vat_amount: Mapped[float] = mapped_column(Float, default=0, nullable=False)
     # إجمالي العقد — rent + insurance + utilities + VAT
     total_amount: Mapped[float] = mapped_column(Float, default=0, nullable=False)
-    # نسبة الوسيط — agent commission %
+    # نسبة الوكيل — agent commission %
     agent_percentage: Mapped[float] = mapped_column(Float, default=0, nullable=False)
     # نسبة إدارة العقار — property management fee %
     management_percentage: Mapped[float] = mapped_column(Float, default=0, nullable=False)
-    # الوسيط المرتبط بالعقد — linked agent (owner↔company / lease commission)
+    # الوكيل المرتبط بالعقد — linked agent (owner↔company / lease commission)
     agent_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("agents.id", ondelete="SET NULL"), nullable=True
     )
@@ -737,7 +786,42 @@ class Role(Base):
     color: Mapped[str] = mapped_column(String(20), default="#6B7280")
     system: Mapped[bool] = mapped_column(Boolean, default=False)
     permissions: Mapped[dict] = mapped_column(JSON, default=dict)
+    # "all" = every record the permissions allow; "assigned" = only properties whose
+    # responsible employee is the user, and their linked records (see api/scope.py).
+    data_scope: Mapped[str] = mapped_column(String(20), default="all", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class SecurityEvent(Base):
+    """Sign-in / sign-up / reset attempts — shared by every API container, used for
+    brute-force lockout and per-IP rate limits (see api/guard.py). Pruned after 30 days."""
+
+    __tablename__ = "security_events"
+    __table_args__ = (
+        Index("ix_security_events_kind_key_at", "kind", "key", "created_at"),
+        Index("ix_security_events_kind_ip_at", "kind", "ip", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(30), nullable=False)
+    key: Mapped[Optional[str]] = mapped_column(String(64))  # sha256 of the identifier, never the raw value
+    ip: Mapped[Optional[str]] = mapped_column(String(45))
+    ok: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class SecuritySettings(Base):
+    """Single row (id=1): sign-up policy set by administrators."""
+
+    __tablename__ = "security_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # Off by default: accounts are created by invitation only.
+    allow_self_registration: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Optional comma-separated list; when set, self sign-up only accepts these email domains.
+    allowed_email_domains: Mapped[Optional[str]] = mapped_column(String(500))
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_by: Mapped[Optional[int]] = mapped_column(Integer)
 
 
 class AuditLog(Base):

@@ -9,6 +9,8 @@
 * auto_closed  — a day left open past midnight is closed at the last time the
                  employee was seen inside the office (office days) or the last
                  location report (remote/field) → email them.
+Employees whose work mode is "remote" (permanently remote) get none of these emails.
+
 * summary      — once a day, ~1 hour after start time, the HR approver gets
                  today's late / absent / remote list and yesterday's exceptions.
 
@@ -43,6 +45,11 @@ def _claim(db: Session, user_id: int, day: date, kind: str) -> bool:
         return False
 
 
+def _always_remote(p: HrProfile | None) -> bool:
+    """Employees set to work remotely permanently (HR › employee › work mode = remote)."""
+    return bool(p and p.work_mode == "remote")
+
+
 def _at(d: date, t: time, minutes: int) -> datetime:
     return datetime.combine(d, t) + timedelta(minutes=minutes)
 
@@ -72,9 +79,12 @@ def run_once(now: datetime | None = None) -> dict:
             if end.date() != a.day:
                 end = datetime.combine(a.day, time(23, 59))
             a.check_out, a.auto_closed, a.source = end.time().replace(second=0, microsecond=0), True, "auto"
+            hr.close_period(a, a.check_out)
             a.note = ((a.note + " · ") if a.note else "") + "closed automatically"
             db.commit()
             u = db.get(User, a.user_id)
+            if _always_remote(profiles.get(a.user_id)):
+                continue  # closed silently: permanent remote staff get no attendance emails
             if u and _claim(db, u.id, a.day, "auto_closed"):
                 hr._send(u.email, [], f"لم تسجّل الانصراف {a.day} | You didn't check out on {a.day}",
                          f"<p>لم تسجّل انصرافك يوم {a.day}. أغلق النظام اليوم تلقائيًا عند آخر وقت كنت فيه في المكتب ({a.check_out.strftime('%H:%M')}). "
@@ -98,6 +108,8 @@ def run_once(now: datetime | None = None) -> dict:
 
         for u in staff:
             p = profiles.get(u.id)
+            if _always_remote(p):
+                continue  # permanent remote staff: no check-in / check-out reminders
             start = (p.work_start if p and p.work_start else s.work_start)
             end_t = (p.work_end if p and p.work_end else s.work_end)
             if hr._leave_on(db, u.id, today):

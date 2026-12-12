@@ -8,8 +8,11 @@ import { useState, useTransition } from "react";
 import { markOwnerTransferred } from "@/lib/actions";
 import { payDecideLoan } from "@/lib/payroll-actions";
 import { decideApproval } from "@/lib/workflow-actions";
+import { hrReopen } from "@/lib/hr-actions";
+import { usePermissions } from "@/components/PermissionsProvider";
+import { ClickRow } from "@/components/ClickRow";
 
-type Kind = "work_order" | "renewal" | "payout" | "hr" | "bank" | "expense" | "form" | "payroll" | "loan";
+type Kind = "work_order" | "renewal" | "payout" | "hr" | "bank" | "expense" | "form" | "payroll" | "loan" | "account";
 export type ChainStep = { step: number; label: string; approver: string; status: string; decided_by?: string | null; on_behalf?: boolean; decided_at?: string | null; overdue?: boolean; escalated?: boolean };
 export type Item = {
   kind: Kind; id: number; ref?: string | null; title?: string | null; where: string; owner?: string | null;
@@ -22,7 +25,7 @@ export type Item = {
 export type Inbox = { items: Item[]; can: Record<Kind, boolean>; counts: Record<Kind, number> };
 export type HistoryItem = {
   kind: Kind; id: number; ref?: string | null; title?: string | null; where: string; owner?: string | null;
-  decision: "approved" | "rejected" | "transferred"; auto: boolean; by?: string | null; note?: string | null;
+  decision: "approved" | "rejected" | "cancelled" | "transferred"; auto: boolean; by?: string | null; note?: string | null;
   at?: string | null; amount?: number | null; days_late?: number; href: string;
 };
 
@@ -36,6 +39,7 @@ const KIND: Record<Kind, { icon: string; ar: string; en: string }> = {
   form: { icon: "dynamic_form", ar: "تعديل نموذج", en: "Form change" },
   payroll: { icon: "payments", ar: "مسير رواتب", en: "Payroll run" },
   loan: { icon: "savings", ar: "سلفة / قرض موظف", en: "Staff advance / loan" },
+  account: { icon: "person_add", ar: "حساب جديد بلا صلاحية", en: "New account — no role yet" },
 };
 const HR_KIND: Record<string, [string, string, string]> = {
   leave: ["beach_access", "طلب إجازة", "Leave request"], permission: ["schedule", "طلب استئذان", "Permission request"], ticket: ["flight", "طلب تذكرة سفر", "Travel ticket request"],
@@ -50,6 +54,9 @@ export function ApprovalsClient({ locale, inbox, history }: { locale: string; in
   const [tab, setTab] = useState<"pending" | "history">("pending");
   const [kind, setKind] = useState<"all" | Kind>("all");
   const [gone, setGone] = useState<Set<string>>(new Set());
+  const { can } = usePermissions();
+  const router = useRouter();
+  const [busy, setBusy] = useState<number | null>(null);
   const items = inbox.items.filter((i) => !gone.has(`${i.kind}:${i.id}`) && (kind === "all" || i.kind === kind));
   const hist = history.filter((h) => kind === "all" || h.kind === kind);
   const kinds = (Object.keys(KIND) as Kind[]).filter(
@@ -112,22 +119,33 @@ export function ApprovalsClient({ locale, inbox, history }: { locale: string; in
               <thead><tr><th>{T("الطلب", "Request")}</th><th>{T("القرار", "Decision")}</th><th>{T("بواسطة", "By")}</th><th>{T("المبلغ", "Amount")}</th><th>{T("التاريخ", "Date")}</th></tr></thead>
               <tbody>
                 {hist.map((h, n) => (
-                  <tr key={n}>
+                  <ClickRow key={n} href={`/${locale}/${h.href}`}>
                     <td>
                       <Link href={`/${locale}/${h.href}`} className="ap-link"><span className="ms ms-sm" aria-hidden>{KIND[h.kind]?.icon}</span>{h.title || T(KIND[h.kind].ar, KIND[h.kind].en)}</Link>
                       <div className="text-sec" style={{ fontSize: 12 }}>{[h.ref, h.where, h.owner].filter(Boolean).join(" · ")}</div>
                     </td>
                     <td>
-                      <span className={`mx-status ${h.decision === "rejected" ? "mx-status--rejected" : "mx-status--completed"}`}>
-                        {h.decision === "transferred" ? T("حُوّل", "Transferred") : h.decision === "approved" ? (h.auto ? T("اعتماد تلقائي", "Auto-approved") : T("موافقة", "Approved")) : T("رفض", "Rejected")}
+                      <span className={`mx-status ${h.decision === "rejected" || h.decision === "cancelled" ? "mx-status--rejected" : "mx-status--completed"}`}>
+                        {h.decision === "transferred" ? T("حُوّل", "Transferred") : h.decision === "approved" ? (h.auto ? T("اعتماد تلقائي", "Auto-approved") : T("موافقة", "Approved")) : h.decision === "cancelled" ? T("أُلغي", "Cancelled") : T("رفض", "Rejected")}
                       </span>
+                      {h.kind === "hr" && (h.decision === "cancelled" || h.decision === "rejected") && can("hr", "edit") && (
+                        <button type="button" data-no-row className="btn btn-ghost btn-sm ap-undo" disabled={busy === h.id}
+                          onClick={async () => {
+                            setBusy(h.id);
+                            const r = await hrReopen(h.id, locale);
+                            setBusy(null);
+                            if (r.ok) router.refresh(); else alert(r.error);
+                          }}>
+                          <span className="ms ms-sm" aria-hidden>undo</span>{T("تراجع وإعادة للاعتماد", "Undo — send for approval")}
+                        </button>
+                      )}
                       {h.decision === "transferred" && (h.days_late ?? 0) > 0 && <div className="text-sec" style={{ fontSize: 12 }}>{T(`متأخر ${h.days_late} يوم`, `${h.days_late} days late`)}</div>}
                       {h.note && <div className="text-sec" style={{ fontSize: 12 }}>{h.note}</div>}
                     </td>
                     <td>{h.by ? (h.by === "system" ? T("النظام", "System") : h.by) : "—"}</td>
                     <td>{sar(h.amount)}</td>
                     <td className="text-sec">{h.at?.slice(0, 10)}</td>
-                  </tr>
+                  </ClickRow>
                 ))}
               </tbody>
             </table>
@@ -205,6 +223,7 @@ function Row({ i, locale, sar, onDone }: { i: Item; locale: string; sar: (n?: nu
           {i.kind === "expense" && <>{T("المبلغ", "Amount")} <strong>{sar(i.amount)}</strong> {i.vendor && <span className="text-sec">· {i.vendor}</span>}</>}
           {i.kind === "payout" && <>{T("صافي المالك ≈", "Owner net ≈")} <strong>{sar(i.amount)}</strong> <span className="text-sec">· {T("من دفعة", "from")} {sar(i.gross)} · {T("الاستحقاق", "due")} {i.due}</span></>}
         </div>
+        {i.kind === "account" && <p className="ap-hint text-sec">{T("سجّل بنفسه ولا يرى أي بيانات حتى تحدد له دورًا. إن لم تعرفه علّق الحساب أو احذفه.", "Signed up on their own and sees no data until you give them a role. Don't recognise them? Suspend or delete the account.")}</p>}
         {i.kind === "payroll" && i.reason && <p className="ap-hint text-sec">{T(`رفعه ${i.reason}`, `Submitted by ${i.reason}`)}</p>}
         {(i.kind === "hr" || i.kind === "form" || i.kind === "loan") && i.reason && <p className="ap-hint text-sec">{i.kind === "form" && i.requested_by ? `${i.requested_by}: ` : ""}{i.reason}</p>}
         {i.chain && i.chain.length > 1 && (
@@ -222,6 +241,8 @@ function Row({ i, locale, sar, onDone }: { i: Item; locale: string; sar: (n?: nu
       <div className="ap-act">
         {done ? (
           <span className="mx-status mx-status--completed">{done}</span>
+        ) : i.kind === "account" ? (
+          <Link className="btn btn-primary btn-sm" href={`/${locale}/${i.href}`}>{T("تحديد الصلاحية", "Assign a role")}</Link>
         ) : i.kind === "payroll" ? (
           <Link className="btn btn-primary btn-sm" href={`/${locale}/${i.href}`}>{T("مراجعة واعتماد", "Review & approve")}</Link>
         ) : i.kind === "payout" ? (

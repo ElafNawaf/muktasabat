@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from typing import Annotated
 
 from dateutil.relativedelta import relativedelta
+from api.bank_accounts import masked_accounts
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 
@@ -545,6 +546,7 @@ def owner_statement(
             name=localized_value(owner, "name", locale),
             iban=owner.iban,
             bank_name=owner.bank_name,
+            accounts=masked_accounts(owner, locale, full=True),
         ),
         period=f"{year}-{month:02d}",
         period_start=m_start.isoformat(),

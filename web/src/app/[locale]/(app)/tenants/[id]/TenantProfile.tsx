@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { PortalAccessCard } from "@/components/PortalAccessCard";
-import { CustomFieldsCard } from "@/components/forms/CustomFields";
+import { CustomFieldItems } from "@/components/forms/CustomFields";
 import { usePermissions } from "@/components/PermissionsProvider";
 import type { Tenant } from "@/lib/types";
 
@@ -131,7 +131,7 @@ export function TenantProfile({ ov, tenant, locale }: { ov: TenantOverview; tena
                           </div>
                         ))}
                       </div>
-                      <div className="xl-related">{l.building_id && <Link href={`/${locale}/properties/${l.building_id}`}><span className="ms ms-sm" aria-hidden>domain</span>{t("فتح العقار", "Open property")}</Link>}<Link href={`/${locale}/payments?contract=${l.id}`}><span className="ms ms-sm" aria-hidden>payments</span>{t("دفعات العقد", "Lease payments")}</Link><Link href={`/${locale}/contracts?q=${encodeURIComponent(l.contract_number)}`}><span className="ms ms-sm" aria-hidden>description</span>{t("العقد", "Lease")}</Link></div>
+                      <div className="xl-related">{l.building_id && <Link href={`/${locale}/properties/${l.building_id}`}><span className="ms ms-sm" aria-hidden>domain</span>{t("فتح العقار", "Open property")}</Link>}<Link href={`/${locale}/payments?contract=${l.id}`}><span className="ms ms-sm" aria-hidden>payments</span>{t("دفعات العقد", "Lease payments")}</Link><Link href={`/${locale}/contracts/${l.id}`}><span className="ms ms-sm" aria-hidden>description</span>{t("العقد", "Lease")}</Link></div>
                     </div>
                   )}
                 </div>
@@ -143,7 +143,6 @@ export function TenantProfile({ ov, tenant, locale }: { ov: TenantOverview; tena
         <aside className="tp2-side">
           <PortalAccessCard kind="tenant" id={ov.id} name={name} email={ov.email} phone={ov.phone} portal={ov.portal} locale={locale} />
 
-          <CustomFieldsCard entity="tenant" id={ov.id} locale={locale} />
           <section className="card tp2-card">
             <h3 className="bd-h3">{t("البيانات الشخصية", "Identity & contact")}</h3>
             <dl className="bd-dl">
@@ -155,6 +154,7 @@ export function TenantProfile({ ov, tenant, locale }: { ov: TenantOverview; tena
                 [t("العنوان الوطني", "National address"), ov.national_address],
                 ...(ov.type === "company" ? [[t("السجل التجاري", "CR"), ov.cr_number], [t("الرقم الضريبي", "VAT no."), ov.tax_number], [t("الممثل", "Representative"), ov.representative_name]] : []),
               ] as [string, string | null | undefined][]).map(([a, b]) => <div key={a}><dt>{a}</dt><dd dir={/^[\d+\s@.a-z-]+$/i.test(b ?? "") ? "ltr" : undefined}>{b || "—"}</dd></div>)}
+              <CustomFieldItems entity="tenant" id={ov.id} locale={locale} />
             </dl>
           </section>
 
