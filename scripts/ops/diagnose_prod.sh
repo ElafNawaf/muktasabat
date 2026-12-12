@@ -1,35 +1,10 @@
 #!/usr/bin/env bash
-# Owner request: delete Ayub's account on the live system (he gets a demo-only account).
-# Deletes only if exactly one active account matches by first name. Prints ids only.
-set -u
-docker exec -i muktasabat-api-1 python - <<'PY'
-from sqlalchemy import select
-from fastapi import HTTPException
-from api.database import SessionLocal
-from api.models import User, AuditLog
-from api.routers.auth import _release_user_references
-db = SessionLocal()
-KEYS = {"ayub", "ayoub", "ayyub", "ayyoub", "aiyub", "أيوب", "ايوب", "أيّوب"}
-def first(u):
-    out = []
-    for n in ((u.full_name or "").lower(), u.full_name_ar or "", (u.username or "").lower(), (u.email or "").lower().split("@")[0]):
-        t = n.replace(".", " ").replace("_", " ").split()
-        if t: out.append(t[0])
-    return out
-hits = [u for u in db.scalars(select(User)).all() if any(x in KEYS for x in first(u))]
-print("matches:", [(u.id, u.role) for u in hits])
-if len(hits) == 1:
-    u = hits[0]
-    try:
-        with db.begin_nested():
-            _release_user_references(db, u.id)
-            db.delete(u)
-        db.add(AuditLog(action="delete_user", entity_type="user", entity_id=str(u.id), details={"by": "ops (owner request)"}))
-        db.commit()
-        print(f"deleted user {u.id}")
-    except HTTPException as e:
-        db.rollback()
-        print("not deleted:", e.detail)
-else:
-    print("no deletion: need exactly one match")
-PY
+# Read-only availability check (status codes and container states only).
+echo "== containers"; sudo docker ps --format '{{.Names}} {{.Status}}' 2>&1 | head -20
+echo "== local"
+for u in http://127.0.0.1:8000/api/v1/health http://127.0.0.1:3000/ar/login; do echo "$u $(curl -s -o /dev/null -m 15 -w '%{http_code}' $u)"; done
+echo "== public"
+for u in https://muktasabat.com/ https://muktasabat.com/ar/login https://muktasabat.com/api/v1/health https://new.muktasabat.com/ar/login https://new.muktasabat.com/api/v1/health; do echo "$u $(curl -s -o /dev/null -m 20 -w '%{http_code}' $u)"; done
+echo "== nginx errors (last 5, paths only)"; sudo tail -n 5 /var/log/nginx/error.log 2>/dev/null | sed -E 's/client: [0-9.]+/client: x/' | cut -c1-200
+echo "== api log tail"; c=$(sudo docker ps --format '{{.Names}}' | grep -i api | head -1); [ -n "$c" ] && sudo docker logs --tail 15 "$c" 2>&1 | grep -viE 'password|token|secret' | cut -c1-200
+echo "== disk/mem"; df -h / | tail -1; free -m | sed -n 2p
