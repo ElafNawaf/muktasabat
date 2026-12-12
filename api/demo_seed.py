@@ -117,6 +117,49 @@ def photo(seed: int, kind: str = "building") -> bytes:
     return buf.getvalue()
 
 
+def _scrub(v):
+    """Replace phone numbers, e-mail addresses and long registration numbers with dummy ones."""
+    import re
+
+    if isinstance(v, str):
+        v = re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "info@example.com", v)
+        v = re.sub(r"\+?966[\s-]?\d[\d\s-]{7,12}\d", "+966 11 000 0000", v)
+        v = re.sub(r"(?<![\w/.#-])(?:05\d{8}|9200\d{5}|800\d{7})(?![\w/.-])", "0500000000", v)
+        v = re.sub(r"(?<![\w/.#=-])\d{7,12}(?![\w/.-])", lambda m: "0" * len(m.group()), v)
+        return v
+    if isinstance(v, list):
+        return [_scrub(x) for x in v]
+    if isinstance(v, dict):
+        return {k: _scrub(x) for k, x in v.items()}
+    return v
+
+
+def scrub_website(db) -> int:
+    """The website content seeded at startup carries the company's real contact details;
+    the demo shows dummy ones."""
+    from sqlalchemy import select
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from api import cms_models
+
+    n = 0
+    for mapper in cms_models.Base.registry.mappers:
+        cls = mapper.class_
+        if cls.__module__ != "api.cms_models":
+            continue
+        for row in db.scalars(select(cls)).all():
+            for col in mapper.columns:
+                val = getattr(row, col.key, None)
+                new = _scrub(val)
+                if new != val:
+                    setattr(row, col.key, new)
+                    if isinstance(val, (dict, list)):
+                        flag_modified(row, col.key)
+                    n += 1
+    db.commit()
+    return n
+
+
 # ── data ────────────────────────────────────────────────────────────────────
 
 CITIES = {
@@ -167,11 +210,37 @@ def main() -> int:
         if db.scalar(select(Owner).where(Owner.email.like(f"%@{DOMAIN}"))):
             print("Demo data already present — nothing to do.")
             return 0
+        bump("website_fields_scrubbed", scrub_website(db))
+        # Sign-in accounts for the demo (DEMO_USERS: JSON list with username, full_name,
+        # full_name_ar, role, is_super_admin and a password *hash* — never a password).
+        import json
+
+        from werkzeug.security import generate_password_hash
+
+        for d in json.loads(os.environ.get("DEMO_USERS") or "[]"):
+            if not db.scalar(select(User).where(User.username == d["username"])):
+                db.add(User(username=d["username"], email=d.get("email") or f"{d['username']}@{DOMAIN}", full_name=d.get("full_name"),
+                            full_name_ar=d.get("full_name_ar"), role=d.get("role", "admin"), is_super_admin=bool(d.get("is_super_admin")),
+                            email_verified=True, password_hash=d["password_hash"]))
+                bump("sign_in_accounts")
+        # dummy staff (their HR files are added further down)
+        titles = [("محاسب", "Accountant", "المالية"), ("موظفة تحصيل", "Collections officer", "التحصيل"), ("مشرف صيانة", "Maintenance supervisor", "الصيانة"),
+                  ("مسوق عقاري", "Leasing agent", "التأجير"), ("أخصائية موارد بشرية", "HR specialist", "الموارد البشرية"), ("مدير عقارات", "Property manager", "إدارة الأملاك"),
+                  ("موظف استقبال", "Receptionist", "الخدمات المساندة"), ("مندوب حكومي", "Government relations", "الخدمات المساندة")]
+        emp_ids = []
+        for k, (jt, jt_en, dept) in enumerate(titles):
+            female = jt.startswith(("موظفة", "أخصائية"))
+            ar, en = person(female)
+            u = User(username=f"dm.{en.split()[0].lower()}{k}", email=email(en, 300 + k), full_name=en, full_name_ar=ar, role="employee",
+                     email_verified=True, password_hash=generate_password_hash(os.urandom(16).hex()))
+            db.add(u); db.flush()
+            emp_ids.append(u.id)
+        db.commit()
         admin = db.scalar(select(User).where(User.role == "admin", User.is_active_user.is_(True)).order_by(User.is_super_admin.desc(), User.id))
         H = {"Authorization": "Bearer " + create_token(admin.id, "access", version=admin.token_version or 0)}
         other = db.scalar(select(User).where(User.role == "admin", User.is_active_user.is_(True), User.id != admin.id).order_by(User.id))
         H2 = {"Authorization": "Bearer " + create_token(other.id, "access", version=other.token_version or 0)} if other else H
-        staff = db.scalars(select(User).where(User.role.in_(("admin", "manager", "employee")), User.is_active_user.is_(True))).all()
+        staff = db.scalars(select(User).where(User.id.in_(emp_ids))).all()
         db.close()
 
         def call(method: str, path: str, ok=(200, 201), as_=None, **kw):
@@ -443,23 +512,12 @@ def main() -> int:
                                                          "cr_number": "1010" + nid()[4:], "color": "#7a5c3e", "active": True})
         comp_id = cj["id"] if cj else None
         db = SessionLocal()
-        emp_ids = []
-        titles = [("محاسب", "Accountant", "المالية"), ("موظفة تحصيل", "Collections officer", "التحصيل"), ("مشرف صيانة", "Maintenance supervisor", "الصيانة"),
-                  ("مسوق عقاري", "Leasing agent", "التأجير"), ("أخصائية موارد بشرية", "HR specialist", "الموارد البشرية"), ("مدير عقارات", "Property manager", "إدارة الأملاك"),
-                  ("موظف استقبال", "Receptionist", "الخدمات المساندة"), ("مندوب حكومي", "Government relations", "الخدمات المساندة")]
-        from werkzeug.security import generate_password_hash
-
-        for k, (jt, jt_en, dept) in enumerate(titles):
-            female = jt.startswith(("موظفة", "أخصائية"))
-            ar, en = person(female)
-            u = User(username=f"dm.{en.split()[0].lower()}{k}", email=email(en, 300 + k), full_name=en, full_name_ar=ar, role="employee",
-                     email_verified=True, password_hash=generate_password_hash(os.urandom(16).hex()))
-            db.add(u); db.flush()
+        for k, ((jt, jt_en, dept), uid) in enumerate(zip(titles, emp_ids)):
+            u = db.get(User, uid)
             db.add(HrProfile(user_id=u.id, company_id=comp_id, employee_no=f"DM{100 + k}", department=dept, job_title=jt,
                              hire_date=TODAY - relativedelta(months=R.randint(4, 40)), nationality="السعودية" if R.random() < 0.7 else "مصر",
                              work_mode="hybrid" if k == 4 else "office", remote_days="0" if k == 4 else None, annual_leave_days=21 if k % 3 else 30))
             db.add(HrPersonal(user_id=u.id, bank_name="مصرف الراجحي", iban=iban("80")))
-            emp_ids.append(u.id)
         db.commit(); db.close()
         bump("employees", len(emp_ids))
 
