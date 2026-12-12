@@ -48,13 +48,13 @@ def phone() -> str:
 
 MALE = ["محمد", "عبدالله", "فهد", "سعود", "خالد", "عبدالرحمن", "تركي", "ناصر", "فيصل", "سلطان", "ماجد", "يوسف", "عمر", "بندر", "سامي", "راكان", "مشعل", "وليد"]
 FEMALE = ["نورة", "سارة", "هيا", "ريما", "لمى", "منيرة", "العنود", "دانة", "شهد", "أمل", "جواهر", "رهف"]
-FAMILY = ["العتيبي", "القحطاني", "الشهري", "الدوسري", "الغامدي", "الزهراني", "المطيري", "السبيعي", "الحربي", "العنزي", "الشمري", "القرني", "البقمي", "السهلي", "الرشيد", "الفيصل"]
+FAMILY = ["العتيبي", "القحطاني", "الشهري", "الدوسري", "الغامدي", "الزهراني", "المطيري", "السبيعي", "العنزي", "الشمري", "القرني", "البقمي", "السهلي", "الرشيد", "الفيصل"]
 LATIN = {"محمد": "Mohammed", "عبدالله": "Abdullah", "فهد": "Fahad", "سعود": "Saud", "خالد": "Khalid", "عبدالرحمن": "Abdulrahman", "تركي": "Turki",
          "ناصر": "Nasser", "فيصل": "Faisal", "سلطان": "Sultan", "ماجد": "Majed", "يوسف": "Yousef", "عمر": "Omar", "بندر": "Bandar", "سامي": "Sami",
          "راكان": "Rakan", "مشعل": "Mishal", "وليد": "Waleed", "نورة": "Noura", "سارة": "Sara", "هيا": "Haya", "ريما": "Rima", "لمى": "Lama",
          "منيرة": "Munira", "العنود": "Alanoud", "دانة": "Dana", "شهد": "Shahad", "أمل": "Amal", "جواهر": "Jawaher", "رهف": "Rahaf",
          "العتيبي": "Alotaibi", "القحطاني": "Alqahtani", "الشهري": "Alshehri", "الدوسري": "Aldosari", "الغامدي": "Alghamdi", "الزهراني": "Alzahrani",
-         "المطيري": "Almutairi", "السبيعي": "Alsubaie", "الحربي": "Alharbi", "العنزي": "Alanazi", "الشمري": "Alshammari", "القرني": "Alqarni",
+         "المطيري": "Almutairi", "السبيعي": "Alsubaie", "العنزي": "Alanazi", "الشمري": "Alshammari", "القرني": "Alqarni",
          "البقمي": "Albogami", "السهلي": "Alsahli", "الرشيد": "Alrashid", "الفيصل": "Alfaisal"}
 
 
@@ -211,18 +211,22 @@ def main() -> int:
             print("Demo data already present — nothing to do.")
             return 0
         bump("website_fields_scrubbed", scrub_website(db))
-        # Sign-in accounts for the demo (DEMO_USERS: JSON list with username, full_name,
-        # full_name_ar, role, is_super_admin and a password *hash* — never a password).
+        # Sign-in accounts for the demo. Passwords come from DEMO_LOGINS (JSON
+        # {"username": "password"}), injected by ECS from AWS Secrets Manager — never in git.
         import json
 
         from werkzeug.security import generate_password_hash
 
-        for d in json.loads(os.environ.get("DEMO_USERS") or "[]"):
-            if not db.scalar(select(User).where(User.username == d["username"])):
-                db.add(User(username=d["username"], email=d.get("email") or f"{d['username']}@{DOMAIN}", full_name=d.get("full_name"),
-                            full_name_ar=d.get("full_name_ar"), role=d.get("role", "admin"), is_super_admin=bool(d.get("is_super_admin")),
-                            email_verified=True, password_hash=d["password_hash"]))
-                bump("sign_in_accounts")
+        logins = json.loads(os.environ.get("DEMO_LOGINS") or "{}")
+        accounts = [("demo.admin", "Demo Administrator", "مدير النسخة التجريبية", True), ("ayub", "Ayub", "أيوب", False),
+                    ("demo.hr", "Demo HR Approver", "معتمد الموارد البشرية", False)]
+        for username, en_name, ar_name, sup in accounts:
+            if db.scalar(select(User).where(User.username == username)):
+                continue
+            pw = logins.get(username) or os.urandom(18).hex()
+            db.add(User(username=username, email=f"{username}@{DOMAIN}", full_name=en_name, full_name_ar=ar_name, role="admin",
+                        is_super_admin=sup, email_verified=True, password_hash=generate_password_hash(pw)))
+            bump("sign_in_accounts")
         # dummy staff (their HR files are added further down)
         titles = [("محاسب", "Accountant", "المالية"), ("موظفة تحصيل", "Collections officer", "التحصيل"), ("مشرف صيانة", "Maintenance supervisor", "الصيانة"),
                   ("مسوق عقاري", "Leasing agent", "التأجير"), ("أخصائية موارد بشرية", "HR specialist", "الموارد البشرية"), ("مدير عقارات", "Property manager", "إدارة الأملاك"),
