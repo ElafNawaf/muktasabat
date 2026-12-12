@@ -1,39 +1,22 @@
 #!/usr/bin/env bash
-# Owner-requested changes (ids verified in the previous read-only run):
-#  - administrators: keep 4, 5, 6, 9 (Elaf, Nawaf, Husni, Mayaz); 8, 13, 14 become "employee"
-#  - permanent remote work: users 4, 9, 12, 13, 14, 16
-#  - HR request 10 (approved, then cancelled by mistake): reopen for approval
+# Read-only: remote-work state of users 4, 9, 12, 13, 14, 16 (ids / statuses only).
 set -u
 docker exec -i muktasabat-api-1 python - <<'PY'
+from datetime import date, timedelta
+from collections import Counter
 from sqlalchemy import select
 from api.database import SessionLocal
-from api.models import User, AuditLog
-from api.hr_models import HrProfile, HrRequest
-from api.routers import hr as hr_r
-from api.services import workflows as wf
+from api.models import AuditLog
+from api.hr_models import HrProfile, HrRequest, HrAlertLog, Attendance
 db = SessionLocal()
-KEEP, DEMOTE, REMOTE = {4, 5, 6, 9}, [8, 13, 14], [4, 9, 12, 13, 14, 16]
-for uid in DEMOTE:
-    u = db.get(User, uid)
-    if u and u.role == "admin" and uid not in KEEP:
-        u.role = "employee"; u.is_super_admin = False
-        u.token_version = (u.token_version or 0) + 1  # admin sessions end now
-        db.add(AuditLog(action="change_role", entity_type="user", entity_id=str(uid), details={"to": "employee", "by": "ops (owner request)"}))
-        print(f"user {uid}: admin -> employee")
-for uid in REMOTE:
+IDS = [4, 9, 12, 13, 14, 16]
+since = date.today() - timedelta(days=8)
+for uid in IDS:
     p = db.scalar(select(HrProfile).where(HrProfile.user_id == uid))
-    if p is None:
-        p = HrProfile(user_id=uid); db.add(p)
-    p.work_mode, p.remote_days = "remote", None
-    print(f"user {uid}: work_mode=remote")
-db.commit()
-r = db.get(HrRequest, 10)
-if r is not None and r.status == "cancelled":
-    r.status = "pending"; r.decided_by_id = r.decided_at = r.decision_note = None
-    hr_r._log(db, r, "النظام (بطلب الإدارة)", "reopened")
-    db.commit()
-    tasks = wf.start(db, "hr_request", r.id, hr_r._wf_ctx(r)); db.commit()
-    print("request 10 reopened, approval steps:", len(tasks))
-print("admins now:", [u.id for u in db.scalars(select(User).where(User.role == "admin").order_by(User.id))])
-print("remote now:", [p.user_id for p in db.scalars(select(HrProfile).where(HrProfile.work_mode == "remote").order_by(HrProfile.user_id))])
+    reqs = db.scalars(select(HrRequest).where(HrRequest.user_id == uid, HrRequest.kind == "work_location", HrRequest.created_at >= since).order_by(HrRequest.id)).all()
+    alerts = Counter(a.kind for a in db.scalars(select(HrAlertLog).where(HrAlertLog.user_id == uid, HrAlertLog.day >= since)).all())
+    att = [(str(a.day), a.mode) for a in db.scalars(select(Attendance).where(Attendance.user_id == uid, Attendance.day >= since).order_by(Attendance.day)).all()]
+    print(f"user {uid}: work_mode={p.work_mode if p else None} remote_days={p.remote_days if p else None} | wl requests 8d: {[(r.id, str(r.start_date), r.status) for r in reqs]} | alerts 8d: {dict(alerts)} | attendance: {att}")
+print("profile edits since 12-05:", [(a.id, a.entity_id, str(a.created_at)[:16]) for a in db.scalars(select(AuditLog).where(AuditLog.entity_type.in_(("hr_profile", "employee")), AuditLog.created_at >= "2026-12-05")).all()][:30])
+print("all wl requests 8d:", Counter((r.user_id, r.status) for r in db.scalars(select(HrRequest).where(HrRequest.kind == "work_location", HrRequest.created_at >= since)).all()))
 PY
