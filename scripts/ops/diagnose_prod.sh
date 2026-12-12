@@ -1,22 +1,35 @@
 #!/usr/bin/env bash
-# Read-only: remote-work state of users 4, 9, 12, 13, 14, 16 (ids / statuses only).
+# Owner request: delete Ayub's account on the live system (he gets a demo-only account).
+# Deletes only if exactly one active account matches by first name. Prints ids only.
 set -u
 docker exec -i muktasabat-api-1 python - <<'PY'
-from datetime import date, timedelta
-from collections import Counter
 from sqlalchemy import select
+from fastapi import HTTPException
 from api.database import SessionLocal
-from api.models import AuditLog
-from api.hr_models import HrProfile, HrRequest, HrAlertLog, Attendance
+from api.models import User, AuditLog
+from api.routers.auth import _release_user_references
 db = SessionLocal()
-IDS = [4, 9, 12, 13, 14, 16]
-since = date.today() - timedelta(days=8)
-for uid in IDS:
-    p = db.scalar(select(HrProfile).where(HrProfile.user_id == uid))
-    reqs = db.scalars(select(HrRequest).where(HrRequest.user_id == uid, HrRequest.kind == "work_location", HrRequest.created_at >= since).order_by(HrRequest.id)).all()
-    alerts = Counter(a.kind for a in db.scalars(select(HrAlertLog).where(HrAlertLog.user_id == uid, HrAlertLog.day >= since)).all())
-    att = [(str(a.day), a.mode) for a in db.scalars(select(Attendance).where(Attendance.user_id == uid, Attendance.day >= since).order_by(Attendance.day)).all()]
-    print(f"user {uid}: work_mode={p.work_mode if p else None} remote_days={p.remote_days if p else None} | wl requests 8d: {[(r.id, str(r.start_date), r.status) for r in reqs]} | alerts 8d: {dict(alerts)} | attendance: {att}")
-print("profile edits since 12-05:", [(a.id, a.entity_id, str(a.created_at)[:16]) for a in db.scalars(select(AuditLog).where(AuditLog.entity_type.in_(("hr_profile", "employee")), AuditLog.created_at >= "2026-12-05")).all()][:30])
-print("all wl requests 8d:", Counter((r.user_id, r.status) for r in db.scalars(select(HrRequest).where(HrRequest.kind == "work_location", HrRequest.created_at >= since)).all()))
+KEYS = {"ayub", "ayoub", "ayyub", "ayyoub", "aiyub", "أيوب", "ايوب", "أيّوب"}
+def first(u):
+    out = []
+    for n in ((u.full_name or "").lower(), u.full_name_ar or "", (u.username or "").lower(), (u.email or "").lower().split("@")[0]):
+        t = n.replace(".", " ").replace("_", " ").split()
+        if t: out.append(t[0])
+    return out
+hits = [u for u in db.scalars(select(User)).all() if any(x in KEYS for x in first(u))]
+print("matches:", [(u.id, u.role) for u in hits])
+if len(hits) == 1:
+    u = hits[0]
+    try:
+        with db.begin_nested():
+            _release_user_references(db, u.id)
+            db.delete(u)
+        db.add(AuditLog(action="delete_user", entity_type="user", entity_id=str(u.id), details={"by": "ops (owner request)"}))
+        db.commit()
+        print(f"deleted user {u.id}")
+    except HTTPException as e:
+        db.rollback()
+        print("not deleted:", e.detail)
+else:
+    print("no deletion: need exactly one match")
 PY
