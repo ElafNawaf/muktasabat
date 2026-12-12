@@ -235,7 +235,7 @@ def main() -> int:
         for k, (jt, jt_en, dept) in enumerate(titles):
             female = jt.startswith(("موظفة", "أخصائية"))
             ar, en = person(female)
-            u = User(username=f"dm.{en.split()[0].lower()}{k}", email=email(en, 300 + k), full_name=en, full_name_ar=ar, role="employee",
+            u = User(username=f"dm.{en.split()[0].lower()}{k}", email=email(en, 300 + k), full_name=ar, full_name_ar=ar, role="employee",
                      email_verified=True, password_hash=generate_password_hash(os.urandom(16).hex()))
             db.add(u); db.flush()
             emp_ids.append(u.id)
@@ -258,7 +258,7 @@ def main() -> int:
         agents = []
         for i in range(3):
             ar, en = person(False)
-            a = call("POST", "/api/v1/agents", json={"name": en, "name_ar": f"مكتب {ar} للعقار", "name_en": f"{en} Realty", "phone": phone(),
+            a = call("POST", "/api/v1/agents", json={"name": f"مكتب {ar} للعقار", "name_ar": f"مكتب {ar} للعقار", "name_en": f"{en} Realty", "phone": phone(),
                                                        "email": email(en, i), "bank_accounts": [{"iban": iban(R.choice(BANKS)), "is_default": True}]})
             if a:
                 agents.append(a); bump("agents")
@@ -270,7 +270,7 @@ def main() -> int:
             accs = [{"iban": iban(R.choice(BANKS)), "is_default": True, "label": "الحساب الرئيسي"}]
             if i % 2 == 0:
                 accs.append({"iban": iban(R.choice(BANKS)), "label": "حساب العقارات الجديدة"})
-            body = {"owner_type": kind, "name": en, "name_ar": ar, "name_en": en, "phone": phone(), "email": email(en, 100 + i),
+            body = {"owner_type": kind, "name": ar, "name_ar": ar, "name_en": en, "phone": phone(), "email": email(en, 100 + i),
                     "id_type": "cr" if kind == "company" else "national_id", "national_id": ("70" + nid()[2:]) if kind == "company" else nid(),
                     "nationality": "السعودية", "agent_id": agents[i % len(agents)]["id"] if agents and i % 3 else None, "bank_accounts": accs}
             if kind == "company":
@@ -288,7 +288,7 @@ def main() -> int:
             dist = R.choice(districts)
             assignee = R.choice(staff).id if staff else None
             b = call("POST", "/api/v1/buildings", json={
-                "owner_id": owner["id"], "assignee_id": assignee, "name": en, "name_ar": ar, "name_en": en,
+                "owner_id": owner["id"], "assignee_id": assignee, "name": ar, "name_ar": ar, "name_en": en,
                 "building_code": f"DM-B{i + 1:02d}", "city": city, "city_ar": city, "city_en": city_en, "district": dist, "district_ar": dist,
                 "district_en": DIST_EN[dist], "address": f"{city}، حي {dist}", "address_en": f"{DIST_EN[dist]}, {city_en}",
                 "latitude": round(lat + R.uniform(-0.06, 0.06), 6), "longitude": round(lng + R.uniform(-0.06, 0.06), 6),
@@ -313,7 +313,7 @@ def main() -> int:
                 label = {"apartment": "شقة", "shop": "محل", "office": "مكتب"}[utype]
                 label_en = {"apartment": "Apartment", "shop": "Shop", "office": "Office"}[utype]
                 u = call("POST", "/api/v1/units", json={
-                    "building_id": b["id"], "name": f"{label_en} {num}", "name_ar": f"{label} {num}", "name_en": f"{label_en} {num}", "number": num,
+                    "building_id": b["id"], "name": f"{label} {num}", "name_ar": f"{label} {num}", "name_en": f"{label_en} {num}", "number": num,
                     "unit_type": utype, "usage_type": usage, "area_sqm": area, "rent_amount": monthly, "rooms_count": rooms,
                     "bathrooms_count": (rooms or 1) - 1 or 1, "is_furnished": R.random() < 0.15, "management_percentage": 5,
                 })
@@ -365,7 +365,7 @@ def main() -> int:
                 ar, en = person()
             expat = not company and R.random() < 0.3
             t = call("POST", "/api/v1/tenants", json={
-                "tenant_type": "company" if company else "individual", "name": en, "name_ar": ar, "name_en": en, "phone": phone(),
+                "tenant_type": "company" if company else "individual", "name": ar, "name_ar": ar, "name_en": en, "phone": phone(),
                 "national_id": ("70" + nid()[2:]) if company else nid("2" if expat else "1"), "email": email(en, 200 + i),
                 "id_type": "cr" if company else ("iqama" if expat else "national_id"),
                 "nationality": R.choice(["مصر", "الأردن", "الهند", "باكستان", "السودان"]) if expat else "السعودية",

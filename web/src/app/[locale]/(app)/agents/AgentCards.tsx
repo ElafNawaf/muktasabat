@@ -15,7 +15,7 @@ export type AgentSummary = {
   national_id?: string | null;
   state: "active" | "expiring" | "idle" | "new";
   owners: number;
-  owner_list: { id: number; name: string }[];
+  owner_list: { id: number; name: string; name_ar?: string | null; name_en?: string | null }[];
   leases_total: number;
   leases_active: number;
   leases_expiring: number;
@@ -84,7 +84,7 @@ export function AgentCards({ rows, locale, onEdit, onDelete, sel }: { rows: Agen
             {r.owner_list.length > 0 ? (
               <div className="tc-units">
                 {r.owner_list.slice(0, 2).map((o) => (
-                  <Link key={o.id} href={`/${locale}/owners/${o.id}`} className="tc-unit"><span className="ms ms-sm">person</span>{o.name}</Link>
+                  <Link key={o.id} href={`/${locale}/owners/${o.id}`} className="tc-unit"><span className="ms ms-sm">person</span><span className="tc-unit__name">{(locale === "ar" ? o.name_ar : o.name_en) || o.name}</span></Link>
                 ))}
                 {r.owners > 2 && <small className="tc-more">+{r.owners - 2} {T(locale, "ملاك آخرون", "more owners")}</small>}
               </div>

@@ -90,7 +90,7 @@ export function TenantCards({ rows, locale, onEdit, onDelete, sel }: { rows: Ten
               <div className="tc-units">
                 {r.units.slice(0, 2).map((u) => (
                   <Link key={u.contract_id} href={u.building_id ? `/${locale}/properties/${u.building_id}` : href} className="tc-unit">
-                    <span className="ms ms-sm">apartment</span>{u.building} · {T(locale, "وحدة", "Unit")} {u.unit}
+                    <span className="ms ms-sm">apartment</span><span className="tc-unit__name">{u.building} · {T(locale, "وحدة", "Unit")} {u.unit}</span>
                   </Link>
                 ))}
               </div>

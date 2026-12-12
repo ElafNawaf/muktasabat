@@ -18,7 +18,7 @@ export type OwnerSummary = {
   agent: null | { id: number; name: string };
   state: "good" | "payout_late" | "arrears" | "vacancy" | "no_property";
   buildings: number;
-  properties: { id: number; name: string; units: number }[];
+  properties: { id: number; name: string; name_ar?: string | null; name_en?: string | null; units: number }[];
   image?: string | null;
   units: number;
   occupied: number;
@@ -115,7 +115,7 @@ export function OwnerCards({ rows, locale, onEdit, onDelete, sel }: { rows: Owne
               <div className="tc-units">
                 {r.properties.slice(0, 2).map((b) => (
                   <Link key={b.id} href={`/${locale}/properties/${b.id}`} className="tc-unit">
-                    <span className="ms ms-sm">domain</span>{b.name}<em className="tc-unit__n">{b.units} {T(locale, "وحدة", "units")}</em>
+                    <span className="ms ms-sm">domain</span><span className="tc-unit__name">{(locale === "ar" ? b.name_ar : b.name_en) || b.name}</span><em className="tc-unit__n">{b.units} {T(locale, "وحدة", "units")}</em>
                   </Link>
                 ))}
                 {r.properties.length > 2 && <small className="tc-more">+{r.buildings - 2} {T(locale, "عقارات أخرى", "more")}</small>}
