@@ -5533,3 +5533,5 @@ li.py-req { display: grid; gap: 6px; }
 .mx-reopen { display: grid; gap: 8px; }
 .mx-reopen .btn { justify-self: start; display: inline-flex; align-items: center; gap: 4px; }
 .ap-undo { margin-top: 6px; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+.demo-banner { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; padding: 8px 14px; border-radius: 10px; font-size: 13px;
+  background: color-mix(in srgb, #b7791f 14%, transparent); border: 1px solid color-mix(in srgb, #b7791f 40%, transparent); color: var(--color-text); }

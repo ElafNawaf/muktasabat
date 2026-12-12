@@ -42,7 +42,18 @@ export default async function AppLayout({
           avatar_url: user.avatar_url,
           is_super_admin: !!user.is_super_admin,
         }}
-      >{children}<PresenceTracker /></AppShell>
+      >
+        {process.env.DEMO_MODE === "1" && (
+          <div className="demo-banner" role="note">
+            <span className="ms ms-sm" aria-hidden>science</span>
+            {locale === "ar"
+              ? "نسخة تجريبية: البيانات وهمية للعرض، ولا تُرسل منها أي رسائل. النظام الفعلي على muktasabat.com"
+              : "Demo copy: dummy data for showing features; no emails are sent. The live system is muktasabat.com"}
+          </div>
+        )}
+        {children}
+        <PresenceTracker />
+      </AppShell>
     </PermissionsProvider>
   );
 }

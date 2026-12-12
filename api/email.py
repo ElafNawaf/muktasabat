@@ -87,6 +87,11 @@ def _reason(e: Exception) -> str:
     return "send_failed"
 
 
+def _undeliverable(addr: str) -> bool:
+    """Reserved domains (RFC 2606 / 6761) used for placeholders and demo data."""
+    return addr.endswith((".invalid", "@example.com", "@example.org", "@example.net", ".example"))
+
+
 def send_email(msg: EmailMessage) -> bool:
     """Best-effort send. SES errors are logged, never raised — auth flows stay
     user-facing-friendly even if email infrastructure has a hiccup."""
@@ -94,8 +99,8 @@ def send_email(msg: EmailMessage) -> bool:
     # Mailboxes are case-insensitive in practice, but SES's sandbox recipient
     # check is not: "Elaf.x@gmail.com" fails when "elaf.x@gmail.com" is verified.
     msg.to = (msg.to or "").strip().lower()
-    msg.cc = [c for c in dict.fromkeys((c or "").strip().lower() for c in (msg.cc or [])) if c and c != msg.to and not c.endswith(".invalid")] or None
-    if msg.to.endswith(".invalid"):  # staff imported without an email: nothing to send
+    msg.cc = [c for c in dict.fromkeys((c or "").strip().lower() for c in (msg.cc or [])) if c and c != msg.to and not _undeliverable(c)] or None
+    if _undeliverable(msg.to):  # staff imported without an email, or demo data: nothing to send
         logger.info("[email:skipped] no real address for this recipient (subject=%r)", msg.subject)
         return False
     if not settings.ses_region or not settings.ses_from_email:
