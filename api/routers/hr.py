@@ -864,6 +864,11 @@ def create_request(payload: RequestIn, db: DbSession, user: CurrentUser, locale:
                 raise HTTPException(status.HTTP_409_CONFLICT,
                                     f"Not enough annual leave: {r.days:g} working days requested, {b['remaining']:g} remaining.")
     elif payload.kind == "work_location":
+        prof = db.scalar(select(HrProfile).where(HrProfile.user_id == target_id))
+        if (payload.location_type or "remote") == "remote" and prof is not None and prof.work_mode == "remote":
+            raise HTTPException(status.HTTP_409_CONFLICT,
+                                "لا حاجة لطلب عمل عن بُعد: أنت مسجَّل للعمل عن بُعد بشكل دائم، سجّل حضورك مباشرة. | "
+                                "No request needed: you're set to work remotely permanently — just check in.")
         r.location_type, r.location_note = payload.location_type, (payload.location_note or "").strip() or None
         r.end_date = payload.end_date or payload.start_date
         r.from_time, r.to_time = payload.from_time, payload.to_time
